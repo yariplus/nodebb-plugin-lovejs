@@ -1,0 +1,18 @@
+{
+	"id": "nodebb-plugin-lovejs",
+	"name": "LÖVE Games",
+	"description": "Play LÖVE games in posts using love.js.",
+	"url": "https://github.com/yariplus/nodebb-plugin-lovejs",
+	"library": "library.js",
+	"hooks": [
+		{ "hook": "static:app.load", "method": "onLoad" }
+	],
+	"scripts": [
+		"public/js/client.js"
+	],
+	"scss": [
+		"public/scss/lovejs.scss"
+	],
+	"languages": "public/language",
+	"defaultLang": "en-GB"
+}

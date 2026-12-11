@@ -1,0 +1,9 @@
+{
+	"play": "Play",
+	"stop": "Stop",
+	"fullscreen": "Fullscreen",
+	"download": "Download",
+	"loading": "Loading…",
+	"error.download": "The game file could not be downloaded.",
+	"error.crash": "The game stopped with an error."
+}

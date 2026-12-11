@@ -1,0 +1,33 @@
+{
+  "name": "nodebb-plugin-lovejs",
+  "version": "0.1.0",
+  "description": "Play LÖVE games in posts using love.js.",
+  "main": "library.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yariplus/nodebb-plugin-lovejs"
+  },
+  "keywords": [
+    "nodebb",
+    "plugin",
+    "love",
+    "love2d",
+    "love.js",
+    "lua",
+    "games"
+  ],
+  "author": {
+    "name": "yariplus"
+  },
+  "license": "(CC0-1.0 OR MIT)",
+  "bugs": {
+    "url": "https://github.com/yariplus/nodebb-plugin-lovejs/issues"
+  },
+  "homepage": "https://github.com/yariplus/nodebb-plugin-lovejs",
+  "dependencies": {
+    "love.js": "11.4.1"
+  },
+  "nbbpm": {
+    "compatibility": "^4.0.0"
+  }
+}
