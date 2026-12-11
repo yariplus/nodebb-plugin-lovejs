@@ -20,7 +20,8 @@ Games run in a sandboxed frame with its own origin. A game cannot read the forum
 
 The sandbox has limits you should know about:
 
-- Save files last only until the player is stopped or the page is closed. love.js keeps saves in IndexedDB, which the sandbox denies.
+- Save files are kept in the reader's browser, per forum account and per game file, and are written within about two seconds of a change. They do not follow the reader to another browser or device. A game can keep up to 32 MB in 1000 files; larger saves are not kept.
+- Reading a file that does not exist stops the game in love.js. Check with `love.filesystem.getInfo` first.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.
 
 ## Compatibility

@@ -8,6 +8,7 @@
 	let started = false;
 	let running = false;
 	let failed = false;
+	const saveRoot = '/home/web_user/love';
 
 	function tell(type, data) {
 		window.parent.postMessage({ type: `lovejs:${type}`, ...data }, '*');
@@ -34,7 +35,78 @@
 		}
 	}
 
-	function start(bytes) {
+	// love.js writes save files under this folder, in memory only. Write the
+	// earlier saves into it, then send the folder to the forum page whenever
+	// it changes. The forum page keeps it in its own storage.
+	function watchSaves(FS, saves) {
+		if (!FS) {
+			return;
+		}
+
+		(Array.isArray(saves) ? saves : []).forEach(function (file) {
+			try {
+				const parts = String(file.path).split('/');
+				if (parts.some(part => !part || part === '.' || part === '..')) {
+					return;
+				}
+				const target = `${saveRoot}/${parts.join('/')}`;
+				FS.mkdirTree(target.slice(0, target.lastIndexOf('/')));
+				FS.writeFile(target, new Uint8Array(file.data));
+			} catch (err) {
+				console.error(err);
+			}
+		});
+
+		function list() {
+			const found = [];
+			(function walk(dir) {
+				FS.readdir(dir).forEach(function (name) {
+					if (name === '.' || name === '..') {
+						return;
+					}
+					const full = `${dir}/${name}`;
+					const stat = FS.stat(full);
+					if (FS.isDir(stat.mode)) {
+						walk(full);
+					} else {
+						found.push({ full: full, path: full.slice(saveRoot.length + 1), size: stat.size, mtime: stat.mtime.getTime() });
+					}
+				});
+			}(saveRoot));
+			return found;
+		}
+
+		function signature(found) {
+			return found.map(file => `${file.path}:${file.size}:${file.mtime}`).join('|');
+		}
+
+		let last;
+		try {
+			last = signature(list());
+		} catch (err) {
+			return console.error(err);
+		}
+
+		function check() {
+			try {
+				const found = list();
+				const now = signature(found);
+				if (now === last) {
+					return;
+				}
+				last = now;
+				const out = found.map(file => ({ path: file.path, data: FS.readFile(file.full).slice().buffer }));
+				window.parent.postMessage({ type: 'lovejs:saves', files: out }, '*', out.map(file => file.data));
+			} catch (err) {
+				console.error(err);
+			}
+		}
+
+		setInterval(check, 2000);
+		window.addEventListener('pagehide', check);
+	}
+
+	function start(bytes, saves) {
 		let savesReleased = false;
 		const Module = {
 			arguments: ['./game.love'],
@@ -45,10 +117,11 @@
 				console.error(text);
 				// love.js keeps save files in IndexedDB and waits for it before
 				// it starts the game. The sandbox denies IndexedDB, and love.js
-				// then reports the error object here and waits forever. Let the
-				// game start; saves then last only until the player is closed.
+				// then reports the error object here and waits forever. Put back
+				// the saves the forum page sent and let the game start.
 				if (typeof text !== 'string' && !savesReleased) {
 					savesReleased = true;
+					watchSaves(Module.FS, saves);
 					Module.removeRunDependency('IDBFS_sync');
 				}
 			},
@@ -90,7 +163,7 @@
 		}
 		if (event.data && event.data.type === 'lovejs:game' && event.data.bytes instanceof ArrayBuffer) {
 			started = true;
-			start(event.data.bytes);
+			start(event.data.bytes, event.data.saves);
 		}
 	});
 

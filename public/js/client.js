@@ -7,6 +7,80 @@
 	const keys = ['play', 'stop', 'fullscreen', 'download', 'loading', 'error.download', 'error.crash'];
 	let strings;
 
+	// Save files are kept in this page's IndexedDB, one record per user and
+	// game. The player frame cannot have storage of its own.
+	const maxSaveBytes = 32 * 1024 * 1024;
+	const maxSaveFiles = 1000;
+
+	function saveStore(mode, run) {
+		return new Promise(function (resolve) {
+			let request;
+			try {
+				request = window.indexedDB.open('lovejs', 1);
+			} catch (err) {
+				return resolve();
+			}
+			request.onupgradeneeded = function () {
+				request.result.createObjectStore('saves');
+			};
+			request.onerror = function () {
+				resolve();
+			};
+			request.onsuccess = function () {
+				const db = request.result;
+				let result;
+				try {
+					const tx = db.transaction('saves', mode);
+					const op = run(tx.objectStore('saves'));
+					op.onsuccess = function () {
+						result = op.result;
+					};
+					tx.oncomplete = function () {
+						db.close();
+						resolve(result);
+					};
+					tx.onerror = tx.onabort = function () {
+						db.close();
+						resolve();
+					};
+				} catch (err) {
+					db.close();
+					resolve();
+				}
+			};
+		});
+	}
+
+	function saveKey(src) {
+		const url = new URL(src, window.location.href);
+		return `${app.user.uid}:${url.origin}${url.pathname}`;
+	}
+
+	async function loadSaves(src) {
+		const files = await saveStore('readonly', store => store.get(saveKey(src)));
+		return Array.isArray(files) ? files : [];
+	}
+
+	// The files come from the game, so check them before keeping them.
+	function storeSaves(src, files) {
+		if (!Array.isArray(files) || files.length > maxSaveFiles) {
+			return;
+		}
+		let total = 0;
+		const clean = [];
+		for (const file of files) {
+			if (!file || typeof file.path !== 'string' || file.path.length > 1024 || !(file.data instanceof ArrayBuffer)) {
+				return;
+			}
+			total += file.data.byteLength;
+			if (total > maxSaveBytes) {
+				return;
+			}
+			clean.push({ path: file.path, data: file.data });
+		}
+		saveStore('readwrite', store => store.put(clean, saveKey(src)));
+	}
+
 	function isLoveFile(link) {
 		try {
 			const url = new URL(link.href, window.location.href);
@@ -87,7 +161,9 @@
 			overlay.replaceChildren(element('div', '', strings.loading));
 
 			let bytes;
+			let saves;
 			try {
+				saves = await loadSaves(src);
 				const res = await fetch(src, { credentials: 'same-origin' });
 				if (!res.ok) {
 					throw new Error(res.statusText);
@@ -113,7 +189,7 @@
 				const data = event.data;
 				if (data.type === 'lovejs:ready' && bytes) {
 					// The frame has no origin of its own, so no origin can be named here.
-					current.contentWindow.postMessage({ type: 'lovejs:game', bytes: bytes }, '*', [bytes]);
+					current.contentWindow.postMessage({ type: 'lovejs:game', bytes: bytes, saves: saves }, '*', [bytes]);
 					bytes = null;
 				} else if (data.type === 'lovejs:running') {
 					overlay.hidden = true;
@@ -125,6 +201,8 @@
 						stage.style.aspectRatio = `${width} / ${height}`;
 						stage.style.maxWidth = `${width}px`;
 					}
+				} else if (data.type === 'lovejs:saves') {
+					storeSaves(src, data.files);
 				} else if (data.type === 'lovejs:error') {
 					idle(strings['error.crash']);
 				}
