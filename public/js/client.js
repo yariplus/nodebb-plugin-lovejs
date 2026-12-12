@@ -122,6 +122,10 @@
 		download.href = src;
 		download.download = '';
 		download.append(element('i', 'fa fa-fw fa-download'), ` ${strings.download}`);
+		// Keep NodeBB from treating the click as a link to a forum page.
+		download.addEventListener('click', function (event) {
+			event.stopPropagation();
+		});
 
 		bar.append(element('span', 'lovejs-name fw-semibold', name), stop, fullscreen, download);
 		stage.append(overlay);
@@ -178,7 +182,9 @@
 
 			frame = element('iframe');
 			frame.setAttribute('sandbox', sandbox);
-			frame.setAttribute('allow', 'fullscreen; autoplay; gamepad');
+			// The frame has no origin of its own, so name every origin. Without
+			// the star, Firefox gives these features to no one.
+			frame.setAttribute('allow', 'fullscreen *; autoplay *; gamepad *');
 			frame.title = name;
 
 			const current = frame;
@@ -235,9 +241,11 @@
 	}
 
 	async function scan() {
+		// A player's own Download button is a link to a .love file too. Leave
+		// links inside a player alone, or each scan would nest another player.
 		const links = Array.from(document.querySelectorAll(
 			'[component="post/content"] a[href], [component="composer"] .preview a[href]'
-		)).filter(link => !link.dataset.lovejs && isLoveFile(link));
+		)).filter(link => !link.dataset.lovejs && !link.closest('.lovejs-game') && isLoveFile(link));
 		if (!links.length) {
 			return;
 		}

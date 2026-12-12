@@ -106,6 +106,24 @@
 		window.addEventListener('pagehide', check);
 	}
 
+	// love.js asks for gamepads on every frame. A browser that does not let
+	// this frame use them throws, which would stop the game. Report no
+	// gamepads in that case.
+	if (navigator.getGamepads) {
+		const getGamepads = navigator.getGamepads.bind(navigator);
+		let allowed = true;
+		navigator.getGamepads = function () {
+			if (allowed) {
+				try {
+					return getGamepads();
+				} catch (err) {
+					allowed = false;
+				}
+			}
+			return [];
+		};
+	}
+
 	function start(bytes, saves) {
 		let savesReleased = false;
 		const Module = {
