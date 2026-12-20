@@ -93,11 +93,122 @@ describe('player', () => {
 				blocked.push(message.text());
 			}
 		});
-		await page.goto(`${site.url}/?game=network`);
+		await page.goto(`${site.url}/?game=network-game`);
 		await play(page);
 		await page.waitForTimeout(1000);
 		assert.deepStrictEqual(sockets, []);
 		assert.ok(blocked.length, 'the connection should be blocked by the player\'s policy');
+		await page.close();
+	});
+
+	it('lets the player load nothing else', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await play(page);
+		const frame = page.frames().find(f => f !== page.mainFrame());
+		// Run from a timer: code run by the test itself skips the page's policy.
+		const evalResult = await frame.evaluate(() => new Promise((resolve) => {
+			setTimeout(() => {
+				new Image().src = '/outside/image';
+				const style = document.createElement('link');
+				style.rel = 'stylesheet';
+				style.href = '/outside/style';
+				document.head.append(style);
+				new Audio('/outside/audio').load();
+				const child = document.createElement('iframe');
+				child.src = '/outside/frame';
+				document.body.append(child);
+				try {
+					eval('1');
+					resolve('allowed');
+				} catch (err) {
+					resolve('blocked');
+				}
+			});
+		}));
+		await page.waitForTimeout(500);
+		assert.strictEqual(evalResult, 'blocked');
+		assert.deepStrictEqual(site.outside, []);
+		await page.close();
+	});
+
+	it('stops a game whose frame goes to another page', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await play(page);
+		const frame = page.frames().find(f => f !== page.mainFrame());
+		await frame.evaluate(() => setTimeout(() => {
+			window.location.href = '/outside/page';
+		}));
+		await page.waitForSelector('.lovejs-overlay:has-text("The game stopped with an error.")');
+		assert.strictEqual(await page.locator('.lovejs-stage iframe').count(), 0);
+		site.outside.length = 0;
+		await page.close();
+	});
+
+	it('does not let a game make itself fullscreen', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=fullscreen-game`);
+		await play(page);
+		const canvas = page.frameLocator('iframe').locator('canvas');
+		for (let i = 0; i < 3; i += 1) {
+			// eslint-disable-next-line no-await-in-loop
+			await canvas.click();
+			// eslint-disable-next-line no-await-in-loop
+			await page.waitForTimeout(300);
+		}
+		assert.strictEqual(await page.evaluate(() => document.fullscreenElement), null);
+
+		// Our own button still works.
+		await page.click('.lovejs-bar button:has-text("Fullscreen")');
+		await page.waitForFunction(() => document.fullscreenElement === document.querySelector('.lovejs-stage'));
+		await page.close();
+	});
+
+	it('keeps a very tall game within the screen', async () => {
+		const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+		await page.goto(`${site.url}/?game=tall-game`);
+		await play(page);
+		await page.waitForFunction(() => document.querySelector('.lovejs-stage').style.aspectRatio);
+		const box = await page.locator('.lovejs-stage').boundingBox();
+		assert.ok(box.height <= (800 * 0.8) + 1, `player is ${box.height}px tall`);
+		assert.ok(Math.abs((box.width / box.height) - (200 / 8000)) < 0.01, 'player keeps the game\'s shape');
+		await page.close();
+	});
+
+	it('writes saves from a game that saves every frame about once a second', async () => {
+		const page = await browser.newPage();
+		await page.addInitScript(() => {
+			window.saveWrites = 0;
+			const { put } = IDBObjectStore.prototype;
+			IDBObjectStore.prototype.put = function (...args) {
+				window.saveWrites += 1;
+				return put.apply(this, args);
+			};
+		});
+		await page.goto(`${site.url}/?game=busy-save-game`);
+		await play(page);
+		const before = await page.evaluate(() => window.saveWrites);
+		await page.waitForTimeout(3000);
+		const writes = await page.evaluate(() => window.saveWrites) - before;
+		assert.ok(writes >= 1 && writes <= 4, `${writes} writes in 3 seconds`);
+		await page.close();
+	});
+
+	it('keeps saves apart for links that differ only in the query string', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=game&query=copy=2`);
+		await play(page);
+		await page.click('.lovejs-bar button:has-text("Stop")');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+		const keys = await page.evaluate(() => new Promise((resolve) => {
+			const open = indexedDB.open('lovejs', 1);
+			open.onsuccess = () => {
+				const get = open.result.transaction('saves').objectStore('saves').getAllKeys();
+				get.onsuccess = () => resolve(get.result);
+			};
+		}));
+		assert.deepStrictEqual(keys, [`1:${site.url}/game.love?copy=2`]);
 		await page.close();
 	});
 });

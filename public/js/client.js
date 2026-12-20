@@ -24,6 +24,14 @@
 	const maxSaveBytes = 32 * 1024 * 1024;
 	const maxSaveFiles = 1000;
 
+	// A game may change its saves every frame. Write each game's saves at most
+	// this often, keeping only the newest copy in between.
+	const saveInterval = 1000;
+
+	// Never make the player taller than this share of the screen, whatever
+	// window size the game asks for, so the page can still be scrolled past it.
+	const maxStageHeight = '80vh';
+
 	function saveStore(mode, run) {
 		return new Promise(function (resolve) {
 			let request;
@@ -63,13 +71,42 @@
 		});
 	}
 
+	const savesWaiting = new Map();
+	const saveTimers = new Map();
+	const lastSaveWrite = new Map();
+
+	function writeSavesNow(key) {
+		clearTimeout(saveTimers.get(key));
+		saveTimers.delete(key);
+		if (!savesWaiting.has(key)) {
+			return;
+		}
+		const files = savesWaiting.get(key);
+		savesWaiting.delete(key);
+		lastSaveWrite.set(key, Date.now());
+		// IndexedDB runs these in order, so the newest write lands last.
+		saveStore('readwrite', store => store.put(files, key));
+	}
+
+	function writeSaves(key, files) {
+		savesWaiting.set(key, files);
+		if (!saveTimers.has(key)) {
+			const wait = Math.max(0, (lastSaveWrite.get(key) || 0) + saveInterval - Date.now());
+			saveTimers.set(key, setTimeout(writeSavesNow, wait, key));
+		}
+	}
+
+	// The query string is part of the key: some sites pick the file by it, and
+	// two games must never share saves.
 	function saveKey(src) {
 		const url = new URL(src, window.location.href);
-		return `${app.user.uid}:${url.origin}${url.pathname}`;
+		return `${app.user.uid}:${url.origin}${url.pathname}${url.search}`;
 	}
 
 	async function loadSaves(src) {
-		const files = await saveStore('readonly', store => store.get(saveKey(src)));
+		const key = saveKey(src);
+		// Saves that are still waiting to be written are the newest.
+		const files = savesWaiting.has(key) ? savesWaiting.get(key) : await saveStore('readonly', store => store.get(key));
 		return Array.isArray(files) ? files : [];
 	}
 
@@ -90,7 +127,7 @@
 			}
 			clean.push({ path: file.path, data: file.data });
 		}
-		saveStore('readwrite', store => store.put(clean, saveKey(src)));
+		writeSaves(saveKey(src), clean);
 	}
 
 	function isLoveFile(link) {
@@ -339,8 +376,10 @@
 			frame = element('iframe');
 			frame.setAttribute('sandbox', sandbox);
 			// The frame's origin is opaque, so allow every origin. Without the *,
-			// Firefox doesn't grant these to anyone.
-			frame.setAttribute('allow', 'fullscreen *; autoplay *; gamepad *');
+			// Firefox doesn't grant these to anyone. No fullscreen: a game could
+			// cover the whole screen and pass itself off as anything. Readers use
+			// our Fullscreen button instead.
+			frame.setAttribute('allow', 'autoplay *; gamepad *');
 			frame.title = name;
 
 			frame.src = `${playerBase()}/player`;
@@ -357,6 +396,18 @@
 			const live = function () {
 				return frame === current && run === thisRun;
 			};
+
+			// The player never leaves its page. If the frame loads a second one,
+			// the game sent it somewhere else, so stop it. Listening only after
+			// the frame is in the page skips the blank page some browsers load
+			// first.
+			let loads = 0;
+			frame.addEventListener('load', function () {
+				loads += 1;
+				if (loads > 1 && live()) {
+					idle(strings['error.crash']);
+				}
+			});
 			const onMessage = function (event) {
 				if (event.source !== win || !event.data) {
 					return;
@@ -372,14 +423,20 @@
 					bytes = null;
 					wasm = null;
 				} else if (data.type === 'lovejs:running') {
-					overlay.hidden = true;
-					current.focus();
+					// Only once, so the frame can't use us to pull focus back from
+					// the rest of the page.
+					if (!overlay.hidden) {
+						overlay.hidden = true;
+						current.focus();
+					}
 				} else if (data.type === 'lovejs:size') {
 					const width = parseInt(data.width, 10);
 					const height = parseInt(data.height, 10);
 					if (width > 0 && height > 0) {
+						// Keep the game's shape, but no wider than its window and no
+						// taller than maxStageHeight.
 						stage.style.aspectRatio = `${width} / ${height}`;
-						stage.style.maxWidth = `${width}px`;
+						stage.style.maxWidth = `min(${width}px, ${maxStageHeight} * ${width} / ${height})`;
 					}
 				} else if (data.type === 'lovejs:error') {
 					idle(strings['error.crash']);
@@ -407,6 +464,9 @@
 			} finally {
 				stop.disabled = false;
 			}
+			// Write the last saves now rather than after saveInterval, in case
+			// the reader closes the page next.
+			writeSavesNow(saveKey(src));
 			idle();
 		});
 		fullscreen.addEventListener('click', function () {
