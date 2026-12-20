@@ -1,6 +1,6 @@
 'use strict';
 
-// Runs a real game in Chromium. Set CHROMIUM_PATH to use a browser other
+// Runs a real game in Chromium. Set CHROMIUM_PATH to use a different browser
 // than the one Playwright installed.
 const assert = require('assert');
 const { describe, it, before, after } = require('node:test');
@@ -49,7 +49,7 @@ describe('player', () => {
 		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
 		assert.strictEqual(await readSave(page), 'second');
 
-		// The save comes back the next time the game starts.
+		// The save should be restored on the next start.
 		await play(page);
 		await page.waitForFunction(() => new Promise((resolve) => {
 			const open = indexedDB.open('lovejs', 1);
@@ -83,7 +83,7 @@ describe('player', () => {
 		await page.close();
 	});
 
-	it('gives games no network', async () => {
+	it('blocks network access from games', async () => {
 		const page = await browser.newPage();
 		const sockets = [];
 		const blocked = [];

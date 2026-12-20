@@ -7,18 +7,17 @@ const path = require('path');
 const playerDir = path.join(__dirname, 'public', 'player');
 const runtimeDir = path.join(__dirname, 'vendor', 'love.js');
 
-// The player runs with these permissions and no others. It gets its own
-// origin, so a game cannot read the forum's cookies, storage or pages.
+// Sandbox flags for the player. Without allow-same-origin it gets an opaque
+// origin, so games can't touch the forum's cookies, storage or DOM.
 const sandbox = 'allow-scripts allow-pointer-lock';
 
-// Games can open network connections: LÖVE includes LuaSocket, which love.js
-// turns into WebSockets to any host. A game could then send out what the
-// reader types into it. The player needs no network, since the forum page
-// sends it the game and the runtime, so it gets none.
+// LÖVE ships LuaSocket, and love.js maps it to WebSockets to any host, so a
+// game could phone home with whatever the player types. The forum page hands
+// the player the game and the runtime, so it doesn't need network at all.
 const playerPolicy = `sandbox ${sandbox}; connect-src 'none'`;
 
-// love.js keeps its file system private. The player needs it to read and
-// restore save files, so serve a copy that also puts it on the Module object.
+// love.js doesn't expose FS. We need it to read and restore saves, so we
+// patch our copy to put it on Module.
 const fsMarker = 'Module["FS_createDataFile"]=FS.createDataFile;';
 
 function warn(message) {
@@ -38,10 +37,9 @@ async function loadRuntime() {
 	return source.replaceAll(fsMarker, `Module["FS"]=FS;${fsMarker}`);
 }
 
-// Read every file the player is made of once, and name this set of files by
-// a hash of their contents. The player's URLs carry the hash, so a browser
-// never mixes files from two versions of the plugin, and can keep them as
-// long as it likes.
+// Load the player files once and use a hash of their contents as the build
+// id. Player URLs include it, so browsers can cache them forever and never
+// mix files from two plugin versions.
 async function loadFiles() {
 	const runtime = await loadRuntime();
 	const [html, player, wasm] = await Promise.all([
@@ -70,15 +68,15 @@ plugin.onLoad = async function ({ router }) {
 	const { files } = loaded;
 	build = loaded.build;
 
-	// /lovejs/<build>/<file>. index.html loads the other files by relative
-	// URLs, so they all come from the same build.
+	// /lovejs/<build>/<file>. index.html uses relative URLs, so everything it
+	// loads comes from the same build.
 	router.get('/lovejs/:build/:file', (req, res, next) => {
 		const file = Object.hasOwn(files, req.params.file) && files[req.params.file];
 		if (!file) {
 			return next();
 		}
-		// A page built before an upgrade can still ask for an old build.
-		// Serve the current files, but do not let them be kept under that URL.
+		// Pages rendered before an upgrade may still ask for an old build.
+		// Serve the current files but don't let them be cached under that URL.
 		const current = req.params.build === build;
 		res.set({
 			'Content-Type': file.type,
@@ -87,8 +85,8 @@ plugin.onLoad = async function ({ router }) {
 		if (req.params.file === 'player') {
 			res.set('Content-Security-Policy', playerPolicy);
 		} else {
-			// The sandboxed player has no origin of its own, so the browser
-			// treats these requests as cross-origin. The files are public.
+			// The sandboxed player has a null origin, so these requests are
+			// cross-origin. The files are public anyway.
 			res.set({
 				'Access-Control-Allow-Origin': '*',
 				'Cross-Origin-Resource-Policy': 'cross-origin',

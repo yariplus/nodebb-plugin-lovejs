@@ -10,17 +10,17 @@ This replaces `nodebb-plugin-punchdrunk`.
 2. In **Admin → Settings → Uploads**, add `love` to the allowed file extensions.
 3. Upload a `.love` file in a post, or link to one: `[My game](/assets/uploads/files/my-game.love)`.
 
-The post shows a Play button. Nothing is downloaded until a reader presses it. The player has Stop, Fullscreen and Download buttons and takes the size of the game's window, scaled down to fit the post. Where the browser has no fullscreen for it, such as Safari on iPhone, Fullscreen makes the player fill the window instead.
+The post shows a Play button, and nothing is downloaded until someone clicks it. The player has Stop, Fullscreen and Download buttons and takes the size of the game's window, scaled down to fit the post. Where the browser has no fullscreen for it, such as Safari on iPhone, Fullscreen makes the player fill the window instead.
 
 Game files over 100 MB are not loaded.
 
 A link to a `.love` file on another site works only if that site allows cross-origin requests.
 
-## What games can do
+## Sandboxing
 
 Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, cannot open windows or dialogs, and cannot use the network, so LuaSocket connections fail.
 
-The sandbox has limits you should know about:
+Known limitations:
 
 - Save files are kept in the reader's browser, per forum account and per game file, and are written as soon as the game changes them. They do not follow the reader to another browser or device. A game can keep up to 32 MB in 1000 files; larger saves are not kept.
 - Reading a file that does not exist stops the game in love.js. Check with `love.filesystem.getInfo` first.
@@ -44,7 +44,7 @@ The tests start the plugin's routes in Express and play a small test game in Chr
 
 ## Releasing
 
-Bump `version` in `package.json` on `master` and push a matching `v<version>` tag. The workflow stages the version on npm; approve it there.
+Bump `version` in `package.json` on `master` and push a matching `v<version>` tag. The publish workflow stages it on npm, then approve it there.
 
 ## License
 
