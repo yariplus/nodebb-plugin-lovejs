@@ -18,11 +18,13 @@ A link to a `.love` file on another site works only if that site allows cross-or
 
 ## Sandboxing
 
-Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, cannot open windows or dialogs, and cannot use the network, so LuaSocket connections fail.
+Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, cannot open windows or dialogs, and cannot use the network, so LuaSocket connections fail. The frame may load nothing but the player's own scripts.
+
+A game cannot make itself fullscreen; readers use the player's Fullscreen button. The player is never taller than 80% of the screen, whatever window size the game asks for. A game whose frame goes to another page is stopped.
 
 Known limitations:
 
-- Save files are kept in the reader's browser, per forum account and per game file, and are written as soon as the game changes them. They do not follow the reader to another browser or device. A game can keep up to 32 MB in 1000 files; larger saves are not kept.
+- Save files are kept in the reader's browser, per forum account and per game link, and are written within a second of the game changing them, and right away when the reader presses Stop. They do not follow the reader to another browser or device. A game can keep up to 32 MB in 1000 files; larger saves are not kept. There is no limit on the total across games.
 - Reading a file that does not exist stops the game in love.js. Check with `love.filesystem.getInfo` first.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.
 

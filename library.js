@@ -13,8 +13,20 @@ const sandbox = 'allow-scripts allow-pointer-lock';
 
 // LÖVE ships LuaSocket, and love.js maps it to WebSockets to any host, so a
 // game could phone home with whatever the player types. The forum page hands
-// the player the game and the runtime, so it doesn't need network at all.
-const playerPolicy = `sandbox ${sandbox}; connect-src 'none'`;
+// the player the game and the runtime, so it doesn't need network at all:
+// the player may only load its own two scripts and compile love.wasm.
+// Images are data: URLs only, which love.js uses for custom mouse cursors.
+// No 'unsafe-eval': love.js only uses eval for an error alert, which the
+// sandbox blocks anyway, and a game that breaks the runtime's memory must
+// not be able to reach it.
+const playerPolicy = [
+	`sandbox ${sandbox}`,
+	"default-src 'none'",
+	"script-src 'self' 'wasm-unsafe-eval'",
+	"style-src 'unsafe-inline'",
+	'img-src data:',
+	"connect-src 'none'",
+].join('; ');
 
 // love.js doesn't expose FS. We need it to read and restore saves, so we
 // patch our copy to put it on Module.

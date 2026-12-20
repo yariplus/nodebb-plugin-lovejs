@@ -2,10 +2,13 @@
 
 // A stand-in for NodeBB: the plugin's routes, its client script, and a page
 // with a post that links a game.
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 
 const plugin = require('../library');
+
+const fixtures = path.join(__dirname, 'fixtures');
 
 async function start() {
 	const app = express();
@@ -14,12 +17,29 @@ async function start() {
 	await plugin.onLoad({ router });
 	const config = await plugin.getConfig({ relative_path: '', userLang: 'en-GB' });
 
+	// Requests to /outside/... stand for anything a game tries to load.
+	const outside = [];
+	app.use('/outside', (req, res) => {
+		outside.push(req.originalUrl);
+		res.send('');
+	});
+
 	const strings = require('../public/language/en-GB/lovejs.json');
 	app.get('/client.js', (req, res) => res.sendFile(path.join(__dirname, '../public/js/client.js')));
-	app.get('/game.love', (req, res) => res.sendFile(path.join(__dirname, 'fixtures/save-game.love')));
-	app.get('/network-game.love', (req, res) => res.sendFile(path.join(__dirname, 'fixtures/network-game.love')));
+	// /game.love is the save game; /<name>.love is any other fixture.
+	app.get('/:name.love', (req, res, next) => {
+		const name = req.params.name === 'game' ? 'save-game' : req.params.name;
+		const file = path.join(fixtures, `${name}.love`);
+		if (!/^[\w-]+$/.test(name) || !fs.existsSync(file)) {
+			return next();
+		}
+		res.sendFile(file);
+	});
 	app.get('/', (req, res) => {
-		const game = req.query.game === 'network' ? '/network-game.love' : '/game.love';
+		// ?game=<fixture name>, and optionally &query=<query string for its link>.
+		const name = /^[\w-]+$/.test(req.query.game || '') ? req.query.game : 'game';
+		const query = /^[\w=&]+$/.test(req.query.query || '') ? `?${req.query.query}` : '';
+		const game = `/${name}.love${query}`;
 		res.send(`<!doctype html><html><body>
 <script>
 	window.config = ${JSON.stringify(config)};
@@ -40,7 +60,7 @@ async function start() {
 
 	return new Promise((resolve) => {
 		const server = app.listen(0, '127.0.0.1', () => {
-			resolve({ server, config, url: `http://127.0.0.1:${server.address().port}` });
+			resolve({ server, config, outside, url: `http://127.0.0.1:${server.address().port}` });
 		});
 	});
 }

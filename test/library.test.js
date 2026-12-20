@@ -25,7 +25,15 @@ describe('library', () => {
 	it('serves the player sandboxed, and cacheable under its build', async () => {
 		const res = await fetch(`${site.url}/lovejs/${site.config.lovejs.build}/player`);
 		assert.strictEqual(res.status, 200);
-		assert.strictEqual(res.headers.get('content-security-policy'), "sandbox allow-scripts allow-pointer-lock; connect-src 'none'");
+		const policy = res.headers.get('content-security-policy').split('; ');
+		assert.deepStrictEqual(policy, [
+			'sandbox allow-scripts allow-pointer-lock',
+			"default-src 'none'",
+			"script-src 'self' 'wasm-unsafe-eval'",
+			"style-src 'unsafe-inline'",
+			'img-src data:',
+			"connect-src 'none'",
+		]);
 		assert.match(res.headers.get('cache-control'), /immutable/);
 		assert.match(res.headers.get('content-type'), /^text\/html/);
 	});

@@ -110,16 +110,19 @@
 
 		// Send saves shortly after the game writes, deletes or moves a file in
 		// the save folder (debounced, since games often write several at
-		// once). The timer below catches anything FS doesn't report.
+		// once), but at most once a second, since some games save every frame.
+		// The timer below catches anything FS doesn't report.
 		let pending = null;
+		let lastCheck = 0;
 		function changed(file) {
 			if (pending || typeof file !== 'string' || !file.startsWith(`${saveRoot}/`)) {
 				return;
 			}
 			pending = setTimeout(function () {
 				pending = null;
+				lastCheck = Date.now();
 				check();
-			}, 50);
+			}, Math.max(50, lastCheck + 1000 - Date.now()));
 		}
 		if (FS.trackingDelegate) {
 			FS.trackingDelegate.onWriteToFile = changed;
