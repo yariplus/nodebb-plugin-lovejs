@@ -199,6 +199,21 @@
 		return bytes.buffer;
 	}
 
+	function playerBase() {
+		const id = (config.lovejs && config.lovejs.build) || 'dev';
+		return `${config.relative_path}/lovejs/${encodeURIComponent(id)}`;
+	}
+
+	// The player frame has no network, so fetch the runtime for it. The
+	// browser keeps it in its cache after the first game.
+	async function fetchRuntime() {
+		const res = await fetch(`${playerBase()}/love.wasm`, { credentials: 'same-origin' });
+		if (!res.ok) {
+			throw new Error(res.statusText);
+		}
+		return res.arrayBuffer();
+	}
+
 	function build(link) {
 		const src = link.href;
 		const name = link.textContent.trim() || src.split('/').pop();
@@ -298,12 +313,16 @@
 			overlay.replaceChildren(status);
 
 			let bytes;
+			let wasm;
 			let saves;
 			try {
 				saves = await loadSaves(src);
-				bytes = await fetchGame(src, function (percent) {
-					status.textContent = format(strings['loading-progress'], percent);
-				});
+				[bytes, wasm] = await Promise.all([
+					fetchGame(src, function (percent) {
+						status.textContent = format(strings['loading-progress'], percent);
+					}),
+					fetchRuntime(),
+				]);
 			} catch (err) {
 				if (run !== thisRun) {
 					return;
@@ -324,7 +343,7 @@
 			frame.setAttribute('allow', 'fullscreen *; autoplay *; gamepad *');
 			frame.title = name;
 
-			frame.src = `${config.relative_path}/lovejs/${encodeURIComponent((config.lovejs && config.lovejs.build) || 'dev')}/player`;
+			frame.src = `${playerBase()}/player`;
 			stage.prepend(frame);
 			stop.hidden = false;
 			fullscreen.hidden = false;
@@ -349,8 +368,9 @@
 					// Nothing else matters from a player that has gone.
 				} else if (data.type === 'lovejs:ready' && bytes) {
 					// The frame has no origin of its own, so no origin can be named here.
-					win.postMessage({ type: 'lovejs:game', bytes: bytes, saves: saves }, '*', [bytes]);
+					win.postMessage({ type: 'lovejs:game', bytes: bytes, wasm: wasm, saves: saves }, '*', [bytes, wasm]);
 					bytes = null;
+					wasm = null;
 				} else if (data.type === 'lovejs:running') {
 					overlay.hidden = true;
 					current.focus();

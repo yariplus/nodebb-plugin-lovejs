@@ -1,8 +1,8 @@
 'use strict';
 
 // Runs inside the sandboxed player frame. The forum page sends the bytes of
-// the .love file in a message; this page starts love.js with them and tells
-// the forum page how it went.
+// the .love file and of love.wasm in a message; this page starts love.js with
+// them and tells the forum page how it went. The frame has no network.
 (function () {
 	const canvas = document.getElementById('canvas');
 	let started = false;
@@ -161,10 +161,11 @@
 		};
 	}
 
-	function start(bytes, saves) {
+	function start(bytes, wasm, saves) {
 		let savesReleased = false;
 		const Module = {
 			arguments: ['./game.love'],
+			wasmBinary: wasm,
 			INITIAL_MEMORY: 64 * 1024 * 1024,
 			canvas: canvas,
 			print: console.log.bind(console),
@@ -224,9 +225,10 @@
 		if (started) {
 			return;
 		}
-		if (event.data.type === 'lovejs:game' && event.data.bytes instanceof ArrayBuffer) {
+		const { data } = event;
+		if (data.type === 'lovejs:game' && data.bytes instanceof ArrayBuffer && data.wasm instanceof ArrayBuffer) {
 			started = true;
-			start(event.data.bytes, event.data.saves);
+			start(data.bytes, data.wasm, data.saves);
 		}
 	});
 

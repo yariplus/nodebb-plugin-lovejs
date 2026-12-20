@@ -17,7 +17,9 @@ async function start() {
 	const strings = require('../public/language/en-GB/lovejs.json');
 	app.get('/client.js', (req, res) => res.sendFile(path.join(__dirname, '../public/js/client.js')));
 	app.get('/game.love', (req, res) => res.sendFile(path.join(__dirname, 'fixtures/save-game.love')));
+	app.get('/network-game.love', (req, res) => res.sendFile(path.join(__dirname, 'fixtures/network-game.love')));
 	app.get('/', (req, res) => {
+		const game = req.query.game === 'network' ? '/network-game.love' : '/game.love';
 		res.send(`<!doctype html><html><body>
 <script>
 	window.config = ${JSON.stringify(config)};
@@ -31,7 +33,7 @@ async function start() {
 	});
 </script>
 <script src="/client.js"></script>
-<div component="post/content"><p><a href="/game.love">Test game</a></p></div>
+<div component="post/content"><p><a href="${game}">Test game</a></p></div>
 <script>window.dispatchEvent(new Event('action:ajaxify.end'));</script>
 </body></html>`);
 	});

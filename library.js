@@ -11,6 +11,12 @@ const runtimeDir = path.join(__dirname, 'vendor', 'love.js');
 // origin, so a game cannot read the forum's cookies, storage or pages.
 const sandbox = 'allow-scripts allow-pointer-lock';
 
+// Games can open network connections: LÖVE includes LuaSocket, which love.js
+// turns into WebSockets to any host. A game could then send out what the
+// reader types into it. The player needs no network, since the forum page
+// sends it the game and the runtime, so it gets none.
+const playerPolicy = `sandbox ${sandbox}; connect-src 'none'`;
+
 // love.js keeps its file system private. The player needs it to read and
 // restore save files, so serve a copy that also puts it on the Module object.
 const fsMarker = 'Module["FS_createDataFile"]=FS.createDataFile;';
@@ -79,7 +85,7 @@ plugin.onLoad = async function ({ router }) {
 			'Cache-Control': current ? 'public, max-age=31536000, immutable' : 'no-cache',
 		});
 		if (req.params.file === 'player') {
-			res.set('Content-Security-Policy', `sandbox ${sandbox}`);
+			res.set('Content-Security-Policy', playerPolicy);
 		} else {
 			// The sandboxed player has no origin of its own, so the browser
 			// treats these requests as cross-origin. The files are public.

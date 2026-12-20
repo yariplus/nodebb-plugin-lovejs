@@ -82,4 +82,22 @@ describe('player', () => {
 		assert.strictEqual(await page.locator('.lovejs-game.lovejs-maximised').count(), 0);
 		await page.close();
 	});
+
+	it('gives games no network', async () => {
+		const page = await browser.newPage();
+		const sockets = [];
+		const blocked = [];
+		page.on('websocket', socket => sockets.push(socket.url()));
+		page.on('console', (message) => {
+			if (message.text().includes('connect-src')) {
+				blocked.push(message.text());
+			}
+		});
+		await page.goto(`${site.url}/?game=network`);
+		await play(page);
+		await page.waitForTimeout(1000);
+		assert.deepStrictEqual(sockets, []);
+		assert.ok(blocked.length, 'the connection should be blocked by the player\'s policy');
+		await page.close();
+	});
 });

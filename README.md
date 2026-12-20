@@ -18,7 +18,7 @@ A link to a `.love` file on another site works only if that site allows cross-or
 
 ## What games can do
 
-Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, and cannot open windows or dialogs.
+Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, cannot open windows or dialogs, and cannot use the network, so LuaSocket connections fail.
 
 The sandbox has limits you should know about:
 
