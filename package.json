@@ -3,6 +3,10 @@
   "version": "0.1.2",
   "description": "Play LÖVE games in posts using love.js.",
   "main": "library.js",
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test \"test/*.test.js\""
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/yariplus/nodebb-plugin-lovejs"
@@ -24,8 +28,14 @@
     "url": "https://github.com/yariplus/nodebb-plugin-lovejs/issues"
   },
   "homepage": "https://github.com/yariplus/nodebb-plugin-lovejs",
-  "dependencies": {
-    "love.js": "11.4.1"
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "eslint": "^10.17.0",
+    "eslint-config-nodebb": "^2.0.7",
+    "express": "^4.22.3",
+    "globals": "^17.15.0",
+    "playwright": "^1.63.0"
   },
   "nbbpm": {
     "compatibility": "^4.0.0"

@@ -1,0 +1,53 @@
+'use strict';
+
+const assert = require('assert');
+const { describe, it, before, after } = require('node:test');
+
+const plugin = require('../library');
+const { start } = require('./server');
+
+describe('library', () => {
+	let site;
+	before(async () => {
+		site = await start();
+	});
+	after(() => site.server.close());
+
+	it('finds the file system marker in the bundled love.js', async () => {
+		const runtime = await plugin._test.loadRuntime();
+		assert.ok(runtime.includes(`Module["FS"]=FS;${plugin._test.fsMarker}`));
+	});
+
+	it('names the player build in the client config', () => {
+		assert.match(site.config.lovejs.build, /^[0-9a-f]{12}$/);
+	});
+
+	it('serves the player sandboxed, and cacheable under its build', async () => {
+		const res = await fetch(`${site.url}/lovejs/${site.config.lovejs.build}/player`);
+		assert.strictEqual(res.status, 200);
+		assert.match(res.headers.get('content-security-policy'), /^sandbox allow-scripts allow-pointer-lock$/);
+		assert.match(res.headers.get('cache-control'), /immutable/);
+		assert.match(res.headers.get('content-type'), /^text\/html/);
+	});
+
+	it('serves the runtime to the sandboxed frame', async () => {
+		for (const [file, type] of [['love.js', /javascript/], ['love.wasm', /^application\/wasm$/], ['player.js', /javascript/]]) {
+			// eslint-disable-next-line no-await-in-loop
+			const res = await fetch(`${site.url}/lovejs/${site.config.lovejs.build}/${file}`);
+			assert.strictEqual(res.status, 200, file);
+			assert.strictEqual(res.headers.get('access-control-allow-origin'), '*', file);
+			assert.match(res.headers.get('content-type'), type, file);
+		}
+	});
+
+	it('does not let an old build be cached', async () => {
+		const res = await fetch(`${site.url}/lovejs/000000000000/player.js`);
+		assert.strictEqual(res.status, 200);
+		assert.strictEqual(res.headers.get('cache-control'), 'no-cache');
+	});
+
+	it('serves nothing else', async () => {
+		const res = await fetch(`${site.url}/lovejs/${site.config.lovejs.build}/package.json`);
+		assert.strictEqual(res.status, 404);
+	});
+});

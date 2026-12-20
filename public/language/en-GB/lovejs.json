@@ -2,8 +2,11 @@
 	"play": "Play",
 	"stop": "Stop",
 	"fullscreen": "Fullscreen",
+	"exit-fullscreen": "Exit fullscreen",
 	"download": "Download",
 	"loading": "Loading…",
+	"loading-progress": "Loading… %1%",
 	"error.download": "The game file could not be downloaded.",
+	"error.too-large": "The game file is larger than %1 MB, so it was not loaded.",
 	"error.crash": "The game stopped with an error."
 }
