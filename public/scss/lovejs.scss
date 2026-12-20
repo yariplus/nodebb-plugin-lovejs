@@ -48,10 +48,45 @@
 	max-width: 800px;
 }
 
+.lovejs-bar a.btn {
+	text-decoration: none;
+}
+
 .lovejs-name {
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+// Where the browser has no fullscreen for the player (Safari on iPhone), it
+// fills the window instead.
+.lovejs-game.lovejs-maximised {
+	position: fixed;
+	inset: 0;
+	z-index: 1080;
+	margin: 0;
+	display: flex;
+	flex-direction: column;
+	background: #000;
+	overscroll-behavior: contain;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+
+	.lovejs-stage {
+		flex: 1;
+		min-height: 0;
+		max-width: none !important;
+		aspect-ratio: auto !important;
+		border-radius: 0;
+	}
+
+	.lovejs-bar {
+		position: relative;
+		z-index: 1;
+		max-width: none;
+		margin: 0;
+		padding: 0.5rem;
+		background: var(--bs-body-bg);
+	}
 }

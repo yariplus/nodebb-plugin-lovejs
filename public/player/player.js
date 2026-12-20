@@ -8,6 +8,7 @@
 	let started = false;
 	let running = false;
 	let failed = false;
+	let flushSaves = function () {};
 	const saveRoot = '/home/web_user/love';
 
 	function tell(type, data) {
@@ -36,8 +37,8 @@
 	}
 
 	// love.js writes save files under this folder, in memory only. Write the
-	// earlier saves into it, then send the folder to the forum page whenever
-	// it changes. The forum page keeps it in its own storage.
+	// earlier saves into it, then send the folder to the forum page as soon
+	// as it changes. The forum page keeps it in its own storage.
 	function watchSaves(FS, saves) {
 		if (!FS) {
 			return;
@@ -69,7 +70,12 @@
 					if (FS.isDir(stat.mode)) {
 						walk(full);
 					} else {
-						found.push({ full: full, path: full.slice(saveRoot.length + 1), size: stat.size, mtime: stat.mtime.getTime() });
+						found.push({
+							full: full,
+							path: full.slice(saveRoot.length + 1),
+							size: stat.size,
+							mtime: stat.mtime.getTime(),
+						});
 					}
 				});
 			}(saveRoot));
@@ -101,6 +107,37 @@
 				console.error(err);
 			}
 		}
+
+		// Send the saves right after the game writes, deletes or moves a
+		// file under the save folder. Wait a moment, since a game often
+		// writes several files at once. The timer below catches anything
+		// the file system does not report.
+		let pending = null;
+		function changed(file) {
+			if (pending || typeof file !== 'string' || !file.startsWith(`${saveRoot}/`)) {
+				return;
+			}
+			pending = setTimeout(function () {
+				pending = null;
+				check();
+			}, 50);
+		}
+		if (FS.trackingDelegate) {
+			FS.trackingDelegate.onWriteToFile = changed;
+			FS.trackingDelegate.onDeletePath = changed;
+			FS.trackingDelegate.onMovePath = function (from, to) {
+				changed(from);
+				changed(to);
+			};
+		}
+
+		flushSaves = function () {
+			if (pending) {
+				clearTimeout(pending);
+				pending = null;
+			}
+			check();
+		};
 
 		setInterval(check, 2000);
 		window.addEventListener('pagehide', check);
@@ -176,10 +213,18 @@
 	}
 
 	window.addEventListener('message', function (event) {
-		if (event.source !== window.parent || started) {
+		if (event.source !== window.parent || !event.data) {
 			return;
 		}
-		if (event.data && event.data.type === 'lovejs:game' && event.data.bytes instanceof ArrayBuffer) {
+		if (event.data.type === 'lovejs:flush') {
+			flushSaves();
+			tell('flushed');
+			return;
+		}
+		if (started) {
+			return;
+		}
+		if (event.data.type === 'lovejs:game' && event.data.bytes instanceof ArrayBuffer) {
 			started = true;
 			start(event.data.bytes, event.data.saves);
 		}

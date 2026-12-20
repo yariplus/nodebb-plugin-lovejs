@@ -10,7 +10,9 @@ This replaces `nodebb-plugin-punchdrunk`.
 2. In **Admin → Settings → Uploads**, add `love` to the allowed file extensions.
 3. Upload a `.love` file in a post, or link to one: `[My game](/assets/uploads/files/my-game.love)`.
 
-The post shows a Play button. Nothing is downloaded until a reader presses it. The player has Stop, Fullscreen and Download buttons and takes the size of the game's window, scaled down to fit the post.
+The post shows a Play button. Nothing is downloaded until a reader presses it. The player has Stop, Fullscreen and Download buttons and takes the size of the game's window, scaled down to fit the post. Where the browser has no fullscreen for it, such as Safari on iPhone, Fullscreen makes the player fill the window instead.
+
+Game files over 100 MB are not loaded.
 
 A link to a `.love` file on another site works only if that site allows cross-origin requests.
 
@@ -20,14 +22,25 @@ Games run in a sandboxed frame with its own origin. A game cannot read the forum
 
 The sandbox has limits you should know about:
 
-- Save files are kept in the reader's browser, per forum account and per game file, and are written within about two seconds of a change. They do not follow the reader to another browser or device. A game can keep up to 32 MB in 1000 files; larger saves are not kept.
+- Save files are kept in the reader's browser, per forum account and per game file, and are written as soon as the game changes them. They do not follow the reader to another browser or device. A game can keep up to 32 MB in 1000 files; larger saves are not kept.
 - Reading a file that does not exist stops the game in love.js. Check with `love.filesystem.getInfo` first.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.
 
 ## Compatibility
 
 - NodeBB 4.
-- Games written for LÖVE 11. The runtime is love.js 11.4.1 in compatibility mode, which needs no special server headers. Its audio is less reliable than desktop LÖVE, and shaders must follow the stricter GLSL ES rules. See the [love.js notes](https://github.com/Davidobot/love.js#notes).
+- Games written for LÖVE 11. The runtime is love.js 11.4.1 in compatibility mode (bundled in `vendor/love.js`), which needs no special server headers. Its audio is less reliable than desktop LÖVE, and shaders must follow the stricter GLSL ES rules. See the [love.js notes](https://github.com/Davidobot/love.js#notes).
+
+## Development
+
+```sh
+npm ci
+npm run lint
+npx playwright install chromium
+npm test
+```
+
+The tests start the plugin's routes in Express and play a small test game in Chromium.
 
 ## Releasing
 

@@ -4,8 +4,20 @@
 // until the reader presses Play.
 (function () {
 	const sandbox = 'allow-scripts allow-pointer-lock';
-	const keys = ['play', 'stop', 'fullscreen', 'download', 'loading', 'error.download', 'error.crash'];
+	const keys = [
+		'play', 'stop', 'fullscreen', 'exit-fullscreen', 'download', 'loading', 'loading-progress',
+		'error.download', 'error.too-large', 'error.crash',
+	];
 	let strings;
+
+	// Games larger than this are not downloaded. The whole file is held in
+	// memory more than once while the game starts.
+	const maxGameMB = 100;
+	const maxGameBytes = maxGameMB * 1024 * 1024;
+
+	// After the player goes away, keep listening this long for the save
+	// files it sent on its way out.
+	const listenAfterStop = 2000;
 
 	// Save files are kept in this page's IndexedDB, one record per user and
 	// game. The player frame cannot have storage of its own.
@@ -108,6 +120,85 @@
 		return el;
 	}
 
+	function setButton(el, icon, label) {
+		el.replaceChildren(element('i', `fa fa-fw ${icon}`), ` ${label}`);
+	}
+
+	function format(text, value) {
+		return String(text).replace('%1', value);
+	}
+
+	function fullscreenElement() {
+		return document.fullscreenElement || document.webkitFullscreenElement || null;
+	}
+
+	// Safari on iPhone has no fullscreen for anything but video. There the
+	// player fills the window instead.
+	function canFullscreen() {
+		return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+	}
+
+	function requestFullscreen(el) {
+		const request = el.requestFullscreen || el.webkitRequestFullscreen;
+		if (!request) {
+			return Promise.reject(new Error('fullscreen is not supported'));
+		}
+		return Promise.resolve(request.call(el));
+	}
+
+	function exitFullscreen() {
+		const exit = document.exitFullscreen || document.webkitExitFullscreen;
+		if (exit && fullscreenElement()) {
+			Promise.resolve(exit.call(document)).catch(function () {});
+		}
+	}
+
+	// Download the game, reporting progress, and give up on files over the
+	// size limit before holding them in memory.
+	async function fetchGame(src, onProgress) {
+		const res = await fetch(src, { credentials: 'same-origin' });
+		if (!res.ok) {
+			throw new Error(res.statusText);
+		}
+		const length = parseInt(res.headers.get('Content-Length'), 10) || 0;
+		if (length > maxGameBytes) {
+			throw new RangeError('too large');
+		}
+		if (!res.body || !res.body.getReader) {
+			const bytes = await res.arrayBuffer();
+			if (bytes.byteLength > maxGameBytes) {
+				throw new RangeError('too large');
+			}
+			return bytes;
+		}
+		const reader = res.body.getReader();
+		const chunks = [];
+		let received = 0;
+		for (;;) {
+			// eslint-disable-next-line no-await-in-loop
+			const { done, value } = await reader.read();
+			if (done) {
+				break;
+			}
+			received += value.byteLength;
+			if (received > maxGameBytes) {
+				reader.cancel().catch(function () {});
+				throw new RangeError('too large');
+			}
+			chunks.push(value);
+			if (length) {
+				onProgress(Math.min(99, Math.floor((received / length) * 100)));
+			}
+		}
+		const bytes = new Uint8Array(received);
+		let offset = 0;
+		chunks.forEach(function (chunk) {
+			bytes.set(chunk, offset);
+			offset += chunk.byteLength;
+		});
+		return bytes.buffer;
+	}
+
 	function build(link) {
 		const src = link.href;
 		const name = link.textContent.trim() || src.split('/').pop();
@@ -132,21 +223,61 @@
 		game.append(stage, bar);
 
 		let frame = null;
-		let onMessage = null;
+		let frameWindow = null;
+		let maximised = false;
+		let run = 0;
+
+		function setMaximised(on) {
+			maximised = on;
+			game.classList.toggle('lovejs-maximised', on);
+			if (on) {
+				setButton(fullscreen, 'fa-compress', strings['exit-fullscreen']);
+			} else {
+				setButton(fullscreen, 'fa-expand', strings.fullscreen);
+			}
+		}
 
 		function reset() {
-			if (onMessage) {
-				window.removeEventListener('message', onMessage);
-				onMessage = null;
+			run += 1;
+			if (fullscreenElement() === stage) {
+				exitFullscreen();
+			}
+			if (maximised) {
+				setMaximised(false);
 			}
 			if (frame) {
 				frame.remove();
 				frame = null;
+				frameWindow = null;
 			}
 			stage.style.aspectRatio = '';
 			stage.style.maxWidth = '';
 			stop.hidden = true;
 			fullscreen.hidden = true;
+		}
+
+		// Ask the running game to send its save files now, and wait a moment
+		// for them before the player is taken away.
+		function flush() {
+			const win = frameWindow;
+			if (!win) {
+				return Promise.resolve();
+			}
+			return new Promise(function (resolve) {
+				const timer = setTimeout(done, 1000);
+				function done() {
+					clearTimeout(timer);
+					window.removeEventListener('message', onFlushed);
+					resolve();
+				}
+				function onFlushed(event) {
+					if (event.source === win && event.data && event.data.type === 'lovejs:flushed') {
+						done();
+					}
+				}
+				window.addEventListener('message', onFlushed);
+				win.postMessage({ type: 'lovejs:flush' }, '*');
+			});
 		}
 
 		function idle(message) {
@@ -162,21 +293,27 @@
 		}
 
 		async function start() {
-			overlay.replaceChildren(element('div', '', strings.loading));
+			const thisRun = run;
+			const status = element('div', '', strings.loading);
+			overlay.replaceChildren(status);
 
 			let bytes;
 			let saves;
 			try {
 				saves = await loadSaves(src);
-				const res = await fetch(src, { credentials: 'same-origin' });
-				if (!res.ok) {
-					throw new Error(res.statusText);
-				}
-				bytes = await res.arrayBuffer();
+				bytes = await fetchGame(src, function (percent) {
+					status.textContent = format(strings['loading-progress'], percent);
+				});
 			} catch (err) {
+				if (run !== thisRun) {
+					return;
+				}
+				if (err instanceof RangeError) {
+					return idle(format(strings['error.too-large'], maxGameMB));
+				}
 				return idle(strings['error.download']);
 			}
-			if (!game.isConnected) {
+			if (!game.isConnected || run !== thisRun) {
 				return;
 			}
 
@@ -187,15 +324,32 @@
 			frame.setAttribute('allow', 'fullscreen *; autoplay *; gamepad *');
 			frame.title = name;
 
+			frame.src = `${config.relative_path}/lovejs/${encodeURIComponent((config.lovejs && config.lovejs.build) || 'dev')}/player`;
+			stage.prepend(frame);
+			stop.hidden = false;
+			fullscreen.hidden = false;
+
+			// The frame's window object stays the same while it loads, and
+			// can still be matched after the frame is removed, which is when
+			// the last save files arrive.
 			const current = frame;
-			onMessage = function (event) {
-				if (!current.contentWindow || event.source !== current.contentWindow || !event.data) {
+			const win = frame.contentWindow;
+			frameWindow = win;
+			const live = function () {
+				return frame === current && run === thisRun;
+			};
+			const onMessage = function (event) {
+				if (event.source !== win || !event.data) {
 					return;
 				}
-				const data = event.data;
-				if (data.type === 'lovejs:ready' && bytes) {
+				const { data } = event;
+				if (data.type === 'lovejs:saves') {
+					storeSaves(src, data.files);
+				} else if (!live()) {
+					// Nothing else matters from a player that has gone.
+				} else if (data.type === 'lovejs:ready' && bytes) {
 					// The frame has no origin of its own, so no origin can be named here.
-					current.contentWindow.postMessage({ type: 'lovejs:game', bytes: bytes, saves: saves }, '*', [bytes]);
+					win.postMessage({ type: 'lovejs:game', bytes: bytes, saves: saves }, '*', [bytes]);
 					bytes = null;
 				} else if (data.type === 'lovejs:running') {
 					overlay.hidden = true;
@@ -207,29 +361,43 @@
 						stage.style.aspectRatio = `${width} / ${height}`;
 						stage.style.maxWidth = `${width}px`;
 					}
-				} else if (data.type === 'lovejs:saves') {
-					storeSaves(src, data.files);
 				} else if (data.type === 'lovejs:error') {
 					idle(strings['error.crash']);
 				}
 			};
 			window.addEventListener('message', onMessage);
 
-			frame.src = `${config.relative_path}/lovejs/player`;
-			stage.prepend(frame);
-			stop.hidden = false;
-			fullscreen.hidden = false;
+			// Stop listening a little after this player is stopped or taken
+			// off the page, once its last save files have had time to arrive.
+			const watch = setInterval(function () {
+				if (live() && game.isConnected) {
+					return;
+				}
+				clearInterval(watch);
+				setTimeout(function () {
+					window.removeEventListener('message', onMessage);
+				}, listenAfterStop);
+			}, 1000);
 		}
 
-		stop.addEventListener('click', function () {
-			if (document.fullscreenElement === stage) {
-				document.exitFullscreen();
+		stop.addEventListener('click', async function () {
+			stop.disabled = true;
+			try {
+				await flush();
+			} finally {
+				stop.disabled = false;
 			}
 			idle();
 		});
 		fullscreen.addEventListener('click', function () {
-			if (stage.requestFullscreen) {
-				stage.requestFullscreen();
+			if (maximised) {
+				setMaximised(false);
+			} else if (canFullscreen()) {
+				requestFullscreen(stage).catch(function () {
+					setMaximised(true);
+				});
+			} else {
+				setMaximised(true);
 			}
 			if (frame) {
 				frame.focus();
