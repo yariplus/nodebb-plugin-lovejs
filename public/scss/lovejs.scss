@@ -60,8 +60,8 @@
 	white-space: nowrap;
 }
 
-// Where the browser has no fullscreen for the player (Safari on iPhone), it
-// fills the window instead.
+// Fallback for browsers without fullscreen for the player (iPhone Safari):
+// fill the window instead.
 .lovejs-game.lovejs-maximised {
 	position: fixed;
 	inset: 0;

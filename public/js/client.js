@@ -1,7 +1,7 @@
 'use strict';
 
 // Turns links to .love files in posts into a player. Nothing is downloaded
-// until the reader presses Play.
+// until someone hits Play.
 (function () {
 	const sandbox = 'allow-scripts allow-pointer-lock';
 	const keys = [
@@ -10,17 +10,17 @@
 	];
 	let strings;
 
-	// Games larger than this are not downloaded. The whole file is held in
-	// memory more than once while the game starts.
+	// Skip games bigger than this. The file sits in memory more than once
+	// while the game starts up.
 	const maxGameMB = 100;
 	const maxGameBytes = maxGameMB * 1024 * 1024;
 
-	// After the player goes away, keep listening this long for the save
-	// files it sent on its way out.
+	// How long to keep listening after the player is gone, for any saves it
+	// sent on the way out.
 	const listenAfterStop = 2000;
 
-	// Save files are kept in this page's IndexedDB, one record per user and
-	// game. The player frame cannot have storage of its own.
+	// Saves live in this page's IndexedDB, one record per user and game. The
+	// sandboxed frame can't have its own storage.
 	const maxSaveBytes = 32 * 1024 * 1024;
 	const maxSaveFiles = 1000;
 
@@ -73,7 +73,7 @@
 		return Array.isArray(files) ? files : [];
 	}
 
-	// The files come from the game, so check them before keeping them.
+	// These come from the game, so validate them before storing.
 	function storeSaves(src, files) {
 		if (!Array.isArray(files) || files.length > maxSaveFiles) {
 			return;
@@ -132,8 +132,8 @@
 		return document.fullscreenElement || document.webkitFullscreenElement || null;
 	}
 
-	// Safari on iPhone has no fullscreen for anything but video. There the
-	// player fills the window instead.
+	// iPhone Safari only does fullscreen for video, so fill the window there
+	// instead.
 	function canFullscreen() {
 		return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 	}
@@ -153,8 +153,8 @@
 		}
 	}
 
-	// Download the game, reporting progress, and give up on files over the
-	// size limit before holding them in memory.
+	// Download the game with progress, bailing out as soon as it goes over the
+	// size limit.
 	async function fetchGame(src, onProgress) {
 		const res = await fetch(src, { credentials: 'same-origin' });
 		if (!res.ok) {
@@ -204,8 +204,8 @@
 		return `${config.relative_path}/lovejs/${encodeURIComponent(id)}`;
 	}
 
-	// The player frame has no network, so fetch the runtime for it. The
-	// browser keeps it in its cache after the first game.
+	// The player frame has no network, so we fetch the runtime for it. It's
+	// cached after the first game.
 	async function fetchRuntime() {
 		const res = await fetch(`${playerBase()}/love.wasm`, { credentials: 'same-origin' });
 		if (!res.ok) {
@@ -228,7 +228,7 @@
 		download.href = src;
 		download.download = '';
 		download.append(element('i', 'fa fa-fw fa-download'), ` ${strings.download}`);
-		// Keep NodeBB from treating the click as a link to a forum page.
+		// Stop NodeBB's ajaxify from handling the click.
 		download.addEventListener('click', function (event) {
 			event.stopPropagation();
 		});
@@ -271,8 +271,8 @@
 			fullscreen.hidden = true;
 		}
 
-		// Ask the running game to send its save files now, and wait a moment
-		// for them before the player is taken away.
+		// Ask the game to flush its saves and give them a moment to arrive
+		// before tearing the player down.
 		function flush() {
 			const win = frameWindow;
 			if (!win) {
@@ -338,8 +338,8 @@
 
 			frame = element('iframe');
 			frame.setAttribute('sandbox', sandbox);
-			// The frame has no origin of its own, so name every origin. Without
-			// the star, Firefox gives these features to no one.
+			// The frame's origin is opaque, so allow every origin. Without the *,
+			// Firefox doesn't grant these to anyone.
 			frame.setAttribute('allow', 'fullscreen *; autoplay *; gamepad *');
 			frame.title = name;
 
@@ -348,9 +348,9 @@
 			stop.hidden = false;
 			fullscreen.hidden = false;
 
-			// The frame's window object stays the same while it loads, and
-			// can still be matched after the frame is removed, which is when
-			// the last save files arrive.
+			// Hold on to the frame's window. It doesn't change while loading and
+			// still matches event.source after the frame is removed, which is
+			// when the last saves come in.
 			const current = frame;
 			const win = frame.contentWindow;
 			frameWindow = win;
@@ -365,9 +365,9 @@
 				if (data.type === 'lovejs:saves') {
 					storeSaves(src, data.files);
 				} else if (!live()) {
-					// Nothing else matters from a player that has gone.
+					// Player is gone; ignore everything but saves.
 				} else if (data.type === 'lovejs:ready' && bytes) {
-					// The frame has no origin of its own, so no origin can be named here.
+					// Opaque origin, so there's no target origin to give but '*'.
 					win.postMessage({ type: 'lovejs:game', bytes: bytes, wasm: wasm, saves: saves }, '*', [bytes, wasm]);
 					bytes = null;
 					wasm = null;
@@ -387,8 +387,8 @@
 			};
 			window.addEventListener('message', onMessage);
 
-			// Stop listening a little after this player is stopped or taken
-			// off the page, once its last save files have had time to arrive.
+			// Once the player is stopped or removed, wait a bit for the last
+			// saves, then stop listening.
 			const watch = setInterval(function () {
 				if (live() && game.isConnected) {
 					return;
@@ -429,8 +429,8 @@
 	}
 
 	async function scan() {
-		// A player's own Download button is a link to a .love file too. Leave
-		// links inside a player alone, or each scan would nest another player.
+		// The player's Download button is also a .love link. Skip links inside
+		// a player or every scan would nest another one.
 		const links = Array.from(document.querySelectorAll(
 			'[component="post/content"] a[href], [component="composer"] .preview a[href]'
 		)).filter(link => !link.dataset.lovejs && !link.closest('.lovejs-game') && isLoveFile(link));
@@ -451,8 +451,8 @@
 			}
 			link.dataset.lovejs = '1';
 			const game = build(link);
-			// Put the player in place of a link that sits alone in its
-			// paragraph, and after the paragraph otherwise.
+			// Replace the link if it's alone in its paragraph, otherwise add
+			// the player after the paragraph.
 			const block = link.closest('p') || link;
 			if (block !== link && block.textContent.trim() === link.textContent.trim() && block.children.length === 1) {
 				block.replaceWith(game);

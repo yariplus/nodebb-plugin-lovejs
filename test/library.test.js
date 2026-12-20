@@ -46,7 +46,7 @@ describe('library', () => {
 		assert.strictEqual(res.headers.get('cache-control'), 'no-cache');
 	});
 
-	it('serves nothing else', async () => {
+	it('returns 404 for anything else', async () => {
 		const res = await fetch(`${site.url}/lovejs/${site.config.lovejs.build}/package.json`);
 		assert.strictEqual(res.status, 404);
 	});

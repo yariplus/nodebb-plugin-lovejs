@@ -1,8 +1,8 @@
 'use strict';
 
-// Runs inside the sandboxed player frame. The forum page sends the bytes of
-// the .love file and of love.wasm in a message; this page starts love.js with
-// them and tells the forum page how it went. The frame has no network.
+// Runs inside the sandboxed player frame. The forum page posts us the .love
+// file and love.wasm, we start love.js with them and report back. No network
+// in here.
 (function () {
 	const canvas = document.getElementById('canvas');
 	let started = false;
@@ -15,7 +15,7 @@
 		window.parent.postMessage({ type: `lovejs:${type}`, ...data }, '*');
 	}
 
-	// Scale the canvas to fill the frame while keeping the game's shape.
+	// Scale the canvas to fit the frame, keeping the aspect ratio.
 	function fit() {
 		if (!canvas.width || !canvas.height) {
 			return;
@@ -36,9 +36,9 @@
 		}
 	}
 
-	// love.js writes save files under this folder, in memory only. Write the
-	// earlier saves into it, then send the folder to the forum page as soon
-	// as it changes. The forum page keeps it in its own storage.
+	// love.js writes saves under this folder, in memory only. Restore the
+	// earlier saves into it, and send the folder to the forum page whenever it
+	// changes so the page can persist it.
 	function watchSaves(FS, saves) {
 		if (!FS) {
 			return;
@@ -108,10 +108,9 @@
 			}
 		}
 
-		// Send the saves right after the game writes, deletes or moves a
-		// file under the save folder. Wait a moment, since a game often
-		// writes several files at once. The timer below catches anything
-		// the file system does not report.
+		// Send saves shortly after the game writes, deletes or moves a file in
+		// the save folder (debounced, since games often write several at
+		// once). The timer below catches anything FS doesn't report.
 		let pending = null;
 		function changed(file) {
 			if (pending || typeof file !== 'string' || !file.startsWith(`${saveRoot}/`)) {
@@ -143,9 +142,8 @@
 		window.addEventListener('pagehide', check);
 	}
 
-	// love.js asks for gamepads on every frame. A browser that does not let
-	// this frame use them throws, which would stop the game. Report no
-	// gamepads in that case.
+	// love.js polls gamepads every frame. If the browser blocks them in this
+	// frame it throws and kills the game, so report none instead.
 	if (navigator.getGamepads) {
 		const getGamepads = navigator.getGamepads.bind(navigator);
 		let allowed = true;
@@ -171,10 +169,9 @@
 			print: console.log.bind(console),
 			printErr: function (text) {
 				console.error(text);
-				// love.js keeps save files in IndexedDB and waits for it before
-				// it starts the game. The sandbox denies IndexedDB, and love.js
-				// then reports the error object here and waits forever. Put back
-				// the saves the forum page sent and let the game start.
+				// love.js waits on IndexedDB before starting the game. The sandbox
+				// blocks IndexedDB, so love.js prints the error here and hangs.
+				// Restore the saves we were sent and start the game ourselves.
 				if (typeof text !== 'string' && !savesReleased) {
 					savesReleased = true;
 					watchSaves(Module.FS, saves);
@@ -197,7 +194,7 @@
 			fit();
 			tell('size', { width: canvas.width, height: canvas.height });
 		}).observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
-		// SDL sometimes sets the canvas style itself; put the fit back.
+		// SDL sometimes overwrites the canvas style, so reapply the fit.
 		new MutationObserver(fit).observe(canvas, { attributes: true, attributeFilter: ['style'] });
 		window.addEventListener('resize', fit);
 
@@ -245,7 +242,7 @@
 	window.addEventListener('click', function () {
 		window.focus();
 	});
-	// Keep the arrow keys and space from scrolling the frame.
+	// Don't let arrow keys and space scroll the frame.
 	window.addEventListener('keydown', function (event) {
 		if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
 			event.preventDefault();
