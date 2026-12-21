@@ -106,7 +106,16 @@
 	async function loadSaves(src) {
 		const key = saveKey(src);
 		// Saves that are still waiting to be written are the newest.
-		const files = savesWaiting.has(key) ? savesWaiting.get(key) : await saveStore('readonly', store => store.get(key));
+		let files = savesWaiting.has(key) ? savesWaiting.get(key) : await saveStore('readonly', store => store.get(key));
+		if (!files) {
+			// 0.1.2 and older left the query string out of the key. Start from
+			// those saves if this link has none of its own yet.
+			const { search } = new URL(src, window.location.href);
+			if (search) {
+				const oldKey = key.slice(0, -search.length);
+				files = await saveStore('readonly', store => store.get(oldKey));
+			}
+		}
 		return Array.isArray(files) ? files : [];
 	}
 
