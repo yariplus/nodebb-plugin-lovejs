@@ -211,4 +211,40 @@ describe('player', () => {
 		assert.deepStrictEqual(keys, [`1:${site.url}/game.love?copy=2`]);
 		await page.close();
 	});
+
+	it('keeps saves that 0.1.2 stored without the query string', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=game&query=copy=2`);
+		const oldKey = `1:${site.url}/game.love`;
+		await page.evaluate(key => new Promise((resolve) => {
+			const open = indexedDB.open('lovejs', 1);
+			open.onupgradeneeded = () => open.result.createObjectStore('saves');
+			open.onsuccess = () => {
+				const tx = open.result.transaction('saves', 'readwrite');
+				tx.objectStore('saves').put([
+					{ path: 'lovejs-test/save.txt', data: new TextEncoder().encode('old').buffer },
+				], key);
+				tx.oncomplete = () => {
+					open.result.close();
+					resolve();
+				};
+			};
+		}), oldKey);
+		await play(page);
+		await page.click('.lovejs-bar button:has-text("Stop")');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+		const saves = await page.evaluate(() => new Promise((resolve) => {
+			const open = indexedDB.open('lovejs', 1);
+			open.onsuccess = () => {
+				const store = open.result.transaction('saves').objectStore('saves');
+				const keys = store.getAllKeys();
+				const get = store.getAll();
+				get.onsuccess = () => resolve(Object.fromEntries(keys.result.map((key, i) => [
+					key, new TextDecoder().decode(get.result[i][0].data),
+				])));
+			};
+		}));
+		assert.deepStrictEqual(saves, { [oldKey]: 'old', [`${oldKey}?copy=2`]: 'restored:old' });
+		await page.close();
+	});
 });
