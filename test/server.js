@@ -24,6 +24,20 @@ async function start() {
 		res.send('');
 	});
 
+	app.get('/file.zip', (req, res) => res.attachment().send('file'));
+
+	// A large game that arrives slowly. `slow.open` counts running downloads.
+	const slow = { open: 0 };
+	app.get('/slow.love', (req, res) => {
+		slow.open += 1;
+		res.set('Content-Length', 50 * 1024 * 1024);
+		const timer = setInterval(() => res.write(Buffer.alloc(64 * 1024)), 20);
+		res.on('close', () => {
+			slow.open -= 1;
+			clearInterval(timer);
+		});
+	});
+
 	const strings = require('../public/language/en-GB/lovejs.json');
 	app.get('/client.js', (req, res) => res.sendFile(path.join(__dirname, '../public/js/client.js')));
 	// /game.love is the save game; /<name>.love is any other fixture.
@@ -62,7 +76,7 @@ ${req.query.pair ? '<div component="post/content"><p>Two games: <a href="/game.l
 
 	return new Promise((resolve) => {
 		const server = app.listen(0, '127.0.0.1', () => {
-			resolve({ server, config, outside, url: `http://127.0.0.1:${server.address().port}` });
+			resolve({ server, config, outside, slow, url: `http://127.0.0.1:${server.address().port}` });
 		});
 	});
 }

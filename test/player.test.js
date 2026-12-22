@@ -22,6 +22,31 @@ function readSave(page) {
 	}));
 }
 
+// Collects what a test game prints after the given word.
+function watch(page, word) {
+	const lines = [];
+	page.on('console', (message) => {
+		if (message.text().startsWith(`${word} `)) {
+			lines.push(message.text().slice(word.length + 1));
+		}
+	});
+	return lines;
+}
+
+function canvasSize(page) {
+	return page.frameLocator('iframe').locator('canvas').evaluate(canvas => `${canvas.width}x${canvas.height}`);
+}
+
+async function until(check, message) {
+	const end = Date.now() + 5000;
+	// eslint-disable-next-line no-await-in-loop
+	while (!await check()) {
+		assert.ok(Date.now() < end, message);
+		// eslint-disable-next-line no-await-in-loop
+		await new Promise((resolve) => { setTimeout(resolve, 50); });
+	}
+}
+
 async function play(page) {
 	await page.click('.lovejs-overlay button');
 	await page.waitForSelector('.lovejs-overlay', { state: 'hidden', timeout: 30000 });
@@ -253,6 +278,300 @@ describe('player', () => {
 		await page.goto(`${site.url}/?pair=1`);
 		await page.waitForSelector('.lovejs-game');
 		assert.deepStrictEqual(await page.locator('.lovejs-name').allTextContents(), ['Test game', 'One', 'Two']);
+		await page.close();
+	});
+
+	it('goes back to Play when a game quits, and keeps its last save', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=quit-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').click();
+		await page.keyboard.press('q');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+		assert.strictEqual((await page.locator('.lovejs-overlay').innerText()).trim(), 'Play');
+		assert.strictEqual(await readSave(page), 'quit');
+		await play(page);
+		await page.close();
+	});
+
+	it('lets a game save in love.quit when the reader presses Stop', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=quit-game`);
+		await play(page);
+		await page.click('.lovejs-bar button:has-text("Stop")');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+		assert.strictEqual(await readSave(page), 'quit');
+		await page.close();
+	});
+
+	it('lets a game save on Stop when only the buttons are in view', async () => {
+		const page = await browser.newPage({ viewport: { width: 1000, height: 400 } });
+		await page.goto(`${site.url}/?game=quit-game`);
+		await play(page);
+		await page.evaluate(() => {
+			document.body.style.height = '3000px';
+			window.scrollTo(0, document.querySelector('.lovejs-stage').getBoundingClientRect().bottom + window.scrollY);
+		});
+		// Give the browser time to stop drawing the player.
+		await page.waitForTimeout(500);
+		await page.click('.lovejs-bar button:has-text("Stop")');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")', { state: 'attached' });
+		assert.strictEqual(await readSave(page), 'quit');
+		await page.close();
+	});
+
+	it('keeps saves, empty folders and dates when a game crashes', async () => {
+		const page = await browser.newPage();
+		const left = watch(page, 'left');
+		await page.goto(`${site.url}/?game=crash-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').click();
+		await page.keyboard.press('x');
+		await page.waitForSelector('.lovejs-overlay:has-text("The game stopped with an error.")');
+		await until(async () => await readSave(page) === 'before the crash', 'the save should be kept');
+		await page.waitForTimeout(2100);
+		await play(page);
+		await until(() => left.length === 2, 'the game should start again');
+		assert.strictEqual(left[0], 'false none');
+		assert.match(left[1], /^true [2-9]$/);
+		await page.close();
+	});
+
+	it('passes on typing and the wheel as LÖVE expects, and follows a dragged mouse', async () => {
+		const page = await browser.newPage();
+		const input = watch(page, 'input');
+		await page.goto(`${site.url}/?game=input-game`);
+		await page.evaluate(() => { document.body.style.height = '3000px'; });
+		await play(page);
+		// The window opens just after the game starts, and only then listens.
+		await page.waitForFunction(() => document.querySelector('.lovejs-stage').style.aspectRatio);
+		const box = await page.locator('iframe').boundingBox();
+		await page.mouse.move(box.x + 150, box.y + 75);
+		await page.mouse.wheel(0, 100);
+		await until(() => input.includes('wheel 0 -1'), `one notch should be one step, not ${input}`);
+
+		await page.keyboard.press('a');
+		await page.keyboard.press('Space');
+		await until(() => input.includes('text [ ]'), 'the game should get the space');
+		await page.keyboard.press('End');
+		await page.waitForTimeout(300);
+		assert.strictEqual(await page.evaluate(() => window.scrollY), 0, 'the page should not scroll');
+
+		// With a real mouse this makes the game hear that the button was
+		// released outside the player. Playwright's mouse can't show that: its
+		// events don't follow a captured pointer into another process.
+		const captured = page.frameLocator('iframe').locator('canvas').evaluate(canvas => new Promise((resolve) => {
+			canvas.addEventListener('gotpointercapture', () => resolve(true));
+			setTimeout(resolve, 3000, false);
+		}));
+		await page.waitForTimeout(100);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 160, box.y + 75);
+		assert.ok(await captured, 'the player should follow the mouse while a button is down');
+		await page.close();
+	});
+
+	it('keeps music going after a long frame, and stops all sound at once', async () => {
+		const page = await browser.newPage();
+		const sound = watch(page, 'sound');
+		await page.goto(`${site.url}/?game=sound-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').click();
+		for (const [key, line] of [['p', 'p true'], ['b', 'b true'], ['x', 'x true'], ['s', 's false'], ['x', 'x false']]) {
+			// eslint-disable-next-line no-await-in-loop
+			await page.keyboard.press(key);
+			// eslint-disable-next-line no-await-in-loop
+			await until(() => sound.length, 'the game should answer');
+			assert.strictEqual(sound.pop(), line);
+			// eslint-disable-next-line no-await-in-loop
+			await page.waitForTimeout(400);
+		}
+		await page.close();
+	});
+
+	it('keeps running while the reader downloads a file', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await page.evaluate(() => {
+			const link = document.createElement('a');
+			link.href = '/file.zip';
+			link.textContent = 'A file';
+			document.body.append(link);
+		});
+		await play(page);
+		const download = page.waitForEvent('download');
+		await page.click('a:has-text("A file")');
+		await download;
+		await page.waitForTimeout(500);
+		// The game must still answer to keys, not just be on the page.
+		await page.frameLocator('iframe').locator('canvas').click();
+		await page.keyboard.press('x');
+		await until(async () => await readSave(page) === 'second', 'the game should still run');
+		await page.close();
+	});
+
+	it('shows all of a game that switches to fullscreen and back', async () => {
+		const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+		const sizes = watch(page, 'window');
+		await page.goto(`${site.url}/?game=fullscreen-game`);
+		await play(page);
+		const canvas = page.frameLocator('iframe').locator('canvas');
+		for (const size of ['1000x800', '320x240', '1000x800']) {
+			// eslint-disable-next-line no-await-in-loop
+			await canvas.click();
+			// eslint-disable-next-line no-await-in-loop
+			await until(() => sizes.at(-1) === size, `the game's window should become ${size}, not ${sizes}`);
+			// eslint-disable-next-line no-await-in-loop
+			assert.strictEqual(await canvasSize(page), size);
+		}
+		await page.close();
+	});
+
+	it('keeps the size a game asks for on small and high-density screens', async () => {
+		const page = await browser.newPage({ viewport: { width: 400, height: 800 }, deviceScaleFactor: 2 });
+		const sizes = watch(page, 'window');
+		await page.goto(`${site.url}/?game=resizable-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').click();
+		await until(() => sizes.length, 'the game should open its window again');
+		assert.deepStrictEqual(sizes, ['640x480']);
+		assert.strictEqual(await canvasSize(page), '1280x960');
+		assert.match(await page.locator('.lovejs-stage').getAttribute('style'), /640 \/ 480; max-width: min\(640px/);
+		await page.close();
+	});
+
+	it('leaves the focus where the reader is typing', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await page.evaluate(() => document.body.append(document.createElement('textarea')));
+		await page.click('.lovejs-overlay button');
+		await page.focus('textarea');
+		await page.waitForSelector('.lovejs-overlay', { state: 'hidden', timeout: 30000 });
+		await page.keyboard.type('hello');
+		assert.strictEqual(await page.inputValue('textarea'), 'hello');
+		await page.close();
+	});
+
+	it('keeps running when the browser refuses something', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await play(page);
+		// Chrome does this when a game locks the mouse right after Escape.
+		await page.frames()[1].evaluate(() => setTimeout(() => {
+			Promise.reject(new DOMException('no', 'SecurityError'));
+		}));
+		await page.waitForTimeout(500);
+		assert.strictEqual(await page.locator('.lovejs-stage iframe').count(), 1);
+		await page.close();
+	});
+
+	it('says so when the browser cannot draw the game', async () => {
+		const noWebGL = await chromium.launch({
+			executablePath: process.env.CHROMIUM_PATH || undefined,
+			args: ['--disable-3d-apis'],
+		});
+		const page = await noWebGL.newPage();
+		await page.goto(site.url);
+		await page.click('.lovejs-overlay button');
+		await page.waitForSelector('.lovejs-overlay:has-text("The game stopped with an error.")', { timeout: 30000 });
+		await noWebGL.close();
+	});
+
+	it('stops the download when the reader presses Stop or leaves', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=slow`);
+		await page.click('.lovejs-overlay button');
+		await until(() => site.slow.open === 1, 'the download should start');
+		await page.click('.lovejs-bar button:has-text("Stop")');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+		await until(() => site.slow.open === 0, 'Stop should end the download');
+
+		await page.click('.lovejs-overlay button');
+		await until(() => site.slow.open === 1, 'the download should start again');
+		await page.evaluate(() => document.querySelector('.lovejs-game').remove());
+		await until(() => site.slow.open === 0, 'leaving should end the download');
+		await page.close();
+	});
+
+	it('makes players of game files only', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		const players = await page.evaluate(async (links) => {
+			const found = [];
+			for (const [href, className] of links) {
+				const post = document.createElement('div');
+				post.setAttribute('component', 'post/content');
+				post.className = className || '';
+				post.innerHTML = '<p>See <a>this</a></p>';
+				post.querySelector('a').href = href;
+				document.body.append(post);
+				window.dispatchEvent(new Event('action:posts.loaded'));
+				// eslint-disable-next-line no-await-in-loop
+				await new Promise((resolve) => { setTimeout(resolve, 20); });
+				if (post.querySelector('.lovejs-game')) {
+					found.push(href);
+				}
+			}
+			return found;
+		}, [
+			['/assets/uploads/files/1-game.love'],
+			['/assets/uploads/files/1-game@1.0.love'],
+			['https://example.com/profile/games/game.LOVE?dl=1'],
+			// Pages about people on a .love domain.
+			['/user/ann@example.love'],
+			['/category/news@example.love'],
+			['https://example.com/@ann@example.love'],
+			['https://example.com/u/ann%40example.love'],
+			['https://example.com/accounts/ann@example.love'],
+			['https://bsky.app/profile/example.love'],
+			['https://web.archive.org/web/2026/https://example.love'],
+			// A post cut down to a few lines, as on the World page.
+			['/assets/uploads/files/1-game.love', 'line-clamp-6'],
+		]);
+		assert.deepStrictEqual(players, [
+			'/assets/uploads/files/1-game.love',
+			'/assets/uploads/files/1-game@1.0.love',
+			'https://example.com/profile/games/game.LOVE?dl=1',
+		]);
+		await page.close();
+	});
+
+	it('keeps a picture that links to a game, and stays out of tables', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		const result = await page.evaluate(async () => {
+			const post = document.createElement('div');
+			post.setAttribute('component', 'post/content');
+			post.innerHTML = '<p><a href="/my%20game.love?n=1"><img src="data:," alt=""></a></p>' +
+				'<table><tbody><tr><td><a href="/game.love">In a table</a></td></tr></tbody></table>';
+			document.body.append(post);
+			window.dispatchEvent(new Event('action:posts.loaded'));
+			await new Promise((resolve) => { setTimeout(resolve, 50); });
+			return {
+				order: Array.from(post.children).map(child => child.className || child.tagName),
+				names: Array.from(post.querySelectorAll('.lovejs-name')).map(name => name.textContent),
+				picture: !!post.querySelector('p img'),
+			};
+		});
+		assert.deepStrictEqual(result, {
+			order: ['P', 'lovejs-game', 'TABLE', 'lovejs-game'],
+			names: ['my game.love', 'In a table'],
+			picture: true,
+		});
+		await page.close();
+	});
+
+	it('makes players again when a link preview replaces the post', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await page.waitForSelector('.lovejs-game');
+		// NodeBB fires no event for this.
+		await page.evaluate(() => {
+			document.querySelector('[component="post/content"]').innerHTML =
+				'<p><a href="/game.love">New game</a></p><div>A preview</div>';
+		});
+		await page.waitForSelector('.lovejs-name:has-text("New game")');
+		assert.strictEqual(await page.locator('.lovejs-game').count(), 1);
 		await page.close();
 	});
 });

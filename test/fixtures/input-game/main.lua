@@ -1,0 +1,12 @@
+-- Test game: reports what the reader does.
+function love.textinput(text)
+	print("input text [" .. text .. "]")
+end
+
+function love.wheelmoved(x, y)
+	print("input wheel " .. x .. " " .. y)
+end
+
+function love.draw()
+	love.graphics.print("Do something", 10, 10)
+end

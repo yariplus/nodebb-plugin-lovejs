@@ -7,13 +7,55 @@
 	const canvas = document.getElementById('canvas');
 	let started = false;
 	let running = false;
-	let failed = false;
+	let Module = null;
+	let finished = false;
 	let flushSaves = function () {};
 	const saveRoot = '/home/web_user/love';
 
 	function tell(type, data) {
 		window.parent.postMessage({ type: `lovejs:${type}`, ...data }, '*');
 	}
+
+	// The size of the game's window. On a high-density screen a game can ask
+	// for a canvas with more pixels than that, and SDL then sets the window's
+	// size as the canvas's style.
+	const gameWindow = { width: 0, height: 0 };
+	let resized = false;
+	function measure() {
+		if (resized) {
+			resized = false;
+			gameWindow.width = parseFloat(canvas.style.width) || canvas.width;
+			gameWindow.height = parseFloat(canvas.style.height) || canvas.height;
+		}
+	}
+
+	// The game's window before it went fullscreen.
+	let windowed = null;
+	let leaveFullscreen = null;
+
+	// SDL compares the canvas's size on the page with the size it asked for. If
+	// they differ, it takes the page's size for the game's window instead. Our
+	// scaling must not count, so drop it when the game sets a new size. fit()
+	// puts it back right after.
+	['width', 'height'].forEach(function (name) {
+		const { get, set } = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, name);
+		Object.defineProperty(canvas, name, {
+			get: function () {
+				return get.call(canvas);
+			},
+			set: function (value) {
+				set.call(canvas, value);
+				canvas.style.width = '';
+				canvas.style.height = '';
+				resized = true;
+				if (!value) {
+					// The game's window is gone. The next one starts afresh.
+					clearTimeout(leaveFullscreen);
+					windowed = null;
+				}
+			},
+		});
+	});
 
 	// Scale the canvas to fit the frame, keeping the aspect ratio.
 	function fit() {
@@ -30,10 +72,87 @@
 	}
 
 	function fail(message) {
-		if (!failed) {
-			failed = true;
+		if (!finished) {
+			finished = true;
+			flushSaves();
 			tell('error', { message: String(message || '') });
 		}
+	}
+
+	// The game ended by itself, with love.event.quit() for example. Wait until
+	// LÖVE has closed its files, then send the last saves.
+	function quit() {
+		setTimeout(function () {
+			if (!canvas.getContext('webgl') && !canvas.getContext('webgl2')) {
+				// LÖVE also just ends if it can't draw at all.
+				fail('WebGL is not available');
+			}
+			if (!finished) {
+				finished = true;
+				flushSaves();
+				tell('quit');
+			}
+		});
+	}
+
+	// love.js takes this event as a request to quit. It also fires when the
+	// reader only downloads a file, or decides to stay on the page after all,
+	// so the game must not see it unless we send it ourselves.
+	let stopping = false;
+	window.addEventListener('beforeunload', function (event) {
+		if (!stopping) {
+			event.stopImmediatePropagation();
+		}
+	}, true);
+
+	// The reader pressed Stop. Ask the game to quit, as closing its window
+	// would, since many games save in love.quit().
+	function stop() {
+		flushSaves();
+		if (!running) {
+			tell('quit');
+		} else if (!stopping) {
+			stopping = true;
+			// Browsers draw no frames for a player that is scrolled out of
+			// view, so run the game's loop from a timer from now on.
+			window.requestAnimationFrame = callback => setTimeout(callback, 16);
+			Module.pauseMainLoop();
+			Module.resumeMainLoop();
+			window.dispatchEvent(new Event('beforeunload'));
+		}
+	}
+
+	function setWindowSize(width, height, density) {
+		canvas.width = Math.floor(width * density);
+		canvas.height = Math.floor(height * density);
+		canvas.style.width = `${width}px`;
+		canvas.style.height = `${height}px`;
+	}
+
+	// The game asked to enter or leave fullscreen. It can't have the screen, so
+	// give it a window the size of the screen, scaled down like any other.
+	// resolution is 1 for a normal window, 2 for one that uses every pixel of a
+	// high-density screen, and 0 for "exclusive" fullscreen, where SDL keeps the
+	// big window afterwards. sizeChanged makes SDL read the window's size again.
+	function fullscreen(on, resolution, sizeChanged) {
+		clearTimeout(leaveFullscreen);
+		const density = mode => (mode === 2 ? window.devicePixelRatio : 1);
+		if (on) {
+			measure();
+			windowed = { ...gameWindow, ...windowed, resolution: resolution, sizeChanged: sizeChanged };
+			setWindowSize(window.screen.width, window.screen.height, resolution ?
+				density(resolution) :
+				canvas.width / gameWindow.width);
+		} else if (windowed && windowed.resolution) {
+			// SDL is still busy leaving, so wait until it's done.
+			leaveFullscreen = setTimeout(function () {
+				const before = windowed;
+				windowed = null;
+				setWindowSize(before.width, before.height, density(before.resolution));
+				before.sizeChanged();
+			});
+		}
+		return 0;
 	}
 
 	// love.js writes saves under this folder, in memory only. Restore the
@@ -46,25 +165,36 @@
 
 		(Array.isArray(saves) ? saves : []).forEach(function (file) {
 			try {
-				const parts = String(file.path).split('/');
+				const isFolder = String(file.path).endsWith('/');
+				const parts = String(file.path).replace(/\/$/, '').split('/');
 				if (parts.some(part => !part || part === '.' || part === '..')) {
 					return;
 				}
 				const target = `${saveRoot}/${parts.join('/')}`;
+				if (isFolder) {
+					FS.mkdirTree(target);
+					return;
+				}
 				FS.mkdirTree(target.slice(0, target.lastIndexOf('/')));
 				FS.writeFile(target, new Uint8Array(file.data));
+				if (file.mtime) {
+					FS.utime(target, file.mtime, file.mtime);
+				}
 			} catch (err) {
 				console.error(err);
 			}
 		});
 
+		// All files, and the folders that have none. A game may count on a folder
+		// it made earlier. Their paths end in a slash.
 		function list() {
 			const found = [];
 			(function walk(dir) {
-				FS.readdir(dir).forEach(function (name) {
-					if (name === '.' || name === '..') {
-						return;
-					}
+				const names = FS.readdir(dir).filter(name => name !== '.' && name !== '..');
+				if (!names.length && dir !== saveRoot) {
+					found.push({ full: null, path: `${dir.slice(saveRoot.length + 1)}/`, size: 0, mtime: 0 });
+				}
+				names.forEach(function (name) {
 					const full = `${dir}/${name}`;
 					const stat = FS.stat(full);
 					if (FS.isDir(stat.mode)) {
@@ -101,7 +231,11 @@
 					return;
 				}
 				last = now;
-				const out = found.map(file => ({ path: file.path, data: FS.readFile(file.full).slice().buffer }));
+				const out = found.map(file => ({
+					path: file.path,
+					mtime: file.mtime,
+					data: file.full ? FS.readFile(file.full).slice().buffer : new ArrayBuffer(0),
+				}));
 				window.parent.postMessage({ type: 'lovejs:saves', files: out }, '*', out.map(file => file.data));
 			} catch (err) {
 				console.error(err);
@@ -164,7 +298,14 @@
 
 	function start(bytes, wasm, saves) {
 		let savesReleased = false;
-		const Module = {
+
+		// SDL reads the screen's size once and never again, so make sure that we
+		// keep seeing the same.
+		['width', 'height'].forEach(function (name) {
+			Object.defineProperty(window.screen, name, { value: window.screen[name] });
+		});
+
+		Module = {
 			arguments: ['./game.love'],
 			wasmBinary: wasm,
 			INITIAL_MEMORY: 64 * 1024 * 1024,
@@ -191,11 +332,14 @@
 				}
 			},
 			onAbort: fail,
+			onQuit: quit,
+			onFullscreen: fullscreen,
 		};
 
 		new MutationObserver(function () {
+			measure();
 			fit();
-			tell('size', { width: canvas.width, height: canvas.height });
+			tell('size', gameWindow);
 		}).observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
 		// SDL sometimes overwrites the canvas style, so reapply the fit.
 		new MutationObserver(fit).observe(canvas, { attributes: true, attributeFilter: ['style'] });
@@ -205,7 +349,6 @@
 		script.src = 'love.js';
 		script.onload = function () {
 			window.Love(Module);
-			window.focus();
 		};
 		script.onerror = function () {
 			fail('love.js failed to load');
@@ -217,9 +360,8 @@
 		if (event.source !== window.parent || !event.data) {
 			return;
 		}
-		if (event.data.type === 'lovejs:flush') {
-			flushSaves();
-			tell('flushed');
+		if (event.data.type === 'lovejs:stop') {
+			stop();
 			return;
 		}
 		if (started) {
@@ -235,19 +377,37 @@
 	window.addEventListener('error', function (event) {
 		fail(event.message);
 	});
+	// Once the game runs, its own errors arrive above. A rejected promise is only
+	// the browser saying no to something, such as locking the mouse again right
+	// after the reader pressed Escape, and the game carries on without it.
 	window.addEventListener('unhandledrejection', function (event) {
-		fail(event.reason);
+		if (!running) {
+			fail(event.reason);
+		}
 	});
 
+	// Keep getting the mouse's events while a button is down, or the game never
+	// hears that it was released outside the player.
+	canvas.addEventListener('pointerdown', function (event) {
+		if (event.pointerType === 'mouse') {
+			try {
+				canvas.setPointerCapture(event.pointerId);
+			} catch (err) {
+				// The mouse is locked to the game, which does the same.
+			}
+		}
+	});
 	canvas.addEventListener('contextmenu', function (event) {
 		event.preventDefault();
 	});
 	window.addEventListener('click', function () {
 		window.focus();
 	});
-	// Don't let arrow keys and space scroll the frame.
+	// Don't let these keys scroll the forum page. SDL does the same for space,
+	// but later: stopping it here would keep it out of love.textinput.
+	const scrollKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'];
 	window.addEventListener('keydown', function (event) {
-		if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+		if (scrollKeys.includes(event.key)) {
 			event.preventDefault();
 		}
 	});

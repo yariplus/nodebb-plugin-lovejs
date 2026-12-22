@@ -28,9 +28,80 @@ const playerPolicy = [
 	"connect-src 'none'",
 ].join('; ');
 
-// love.js doesn't expose FS. We need it to read and restore saves, so we
-// patch our copy to put it on Module.
-const fsMarker = 'Module["FS_createDataFile"]=FS.createDataFile;';
+// Changes to our copy of love.js. Each one looks for `find` in the code and
+// puts `before` or `after` next to it. `lost` is what goes wrong without it.
+const patches = [
+	// love.js doesn't expose FS. We need it to read and restore saves.
+	{
+		lost: 'saves will not be kept',
+		find: 'Module["FS_createDataFile"]=FS.createDataFile;',
+		before: 'Module["FS"]=FS;',
+	},
+
+	// The main loop is only cancelled when the game quits. Without this the last
+	// frame would stay on the screen as if the game had frozen.
+	{
+		lost: 'a game that quits will look frozen',
+		find: 'function _emscripten_cancel_main_loop(){',
+		after: 'if(Module["onQuit"])Module["onQuit"]();',
+	},
+
+	// The frame may not go fullscreen. When love.js reports that, SDL has already
+	// told the game its window is as big as the screen, and never takes it back.
+	// Let the player give the game a canvas that size instead. The callback makes
+	// SDL read the window's size again.
+	{
+		lost: 'games that switch to fullscreen will be cut off',
+		find: 'function __emscripten_do_request_fullscreen(target,strategy){',
+		after: 'if(Module["onFullscreen"])return Module["onFullscreen"](true,strategy.canvasResolutionScaleMode,' +
+			'function(){wasmTable.get(strategy.canvasResizedCallback)(37,0,strategy.canvasResizedCallbackUserData)});',
+	},
+	{
+		lost: 'games that leave fullscreen will be cut off',
+		find: 'function _emscripten_exit_fullscreen(){',
+		after: 'if(Module["onFullscreen"])return Module["onFullscreen"](false);',
+	},
+
+	// love.audio.play, pause and stop for several sources at once pass ids where
+	// this function wants the sources themselves, and throw.
+	{
+		lost: 'love.audio.stop() will crash games',
+		find: 'setSourceState:function(src,state){',
+		after: 'if(typeof src==="number"){src=AL.currentCtx.sources[src];src.ranDry=false}',
+	},
+
+	// When a frame takes long, or the tab was hidden, streamed music runs out of
+	// queued sound. OpenAL then counts it as stopped, and LÖVE only queues more.
+	// Remember that it ran out, and carry on when there is more to play.
+	{
+		lost: 'music may stop when the tab is hidden',
+		find: 'AL.setSourceState(src,4116)}else if(src.type===4136&&src.looping)',
+		before: 'src.ranDry=src.type===4137;',
+	},
+	{
+		lost: 'music may stop when the tab is hidden',
+		find: 'AL.setSourceState(src,4116);break',
+		before: 'src.ranDry=src.type===4137;',
+	},
+	{
+		lost: 'music may start again after it was stopped',
+		find: 'function _alSourceStop(sourceId){',
+		after: 'if(AL.currentCtx&&AL.currentCtx.sources[sourceId])AL.currentCtx.sources[sourceId].ranDry=false;',
+	},
+	{
+		lost: 'music may stop when the tab is hidden',
+		find: 'src.type=4137;',
+		after: 'if(src.ranDry){src.ranDry=false;src.state=4114;src.bufOffset=0;src.bufStartTime=Number.NEGATIVE_INFINITY}',
+	},
+
+	// This SDL passes on how far the browser would scroll, about 100 pixels for
+	// one notch of the wheel. Turn it into notches the way later versions do.
+	{
+		lost: 'the mouse wheel will be too fast',
+		find: 'HEAP32[wheelEvent+88>>2]=e["deltaMode"];',
+		after: 'for(var i=64;i<88;i+=8)HEAPF64[wheelEvent+i>>3]/=[100,3,1/80][e["deltaMode"]];',
+	},
+];
 
 function warn(message) {
 	try {
@@ -41,12 +112,15 @@ function warn(message) {
 }
 
 async function loadRuntime() {
-	const source = await fs.promises.readFile(path.join(runtimeDir, 'love.js'), 'utf8');
-	if (!source.includes(fsMarker)) {
-		warn('[lovejs] This love.js build is not the expected one. Games will run, but saves will not be kept.');
-		return source;
-	}
-	return source.replaceAll(fsMarker, `Module["FS"]=FS;${fsMarker}`);
+	let source = await fs.promises.readFile(path.join(runtimeDir, 'love.js'), 'utf8');
+	patches.forEach(({ lost, find, before = '', after = '' }) => {
+		if (!source.includes(find)) {
+			warn(`[lovejs] This love.js build is not the expected one. Games will run, but ${lost}.`);
+			return;
+		}
+		source = source.replaceAll(find, `${before}${find}${after}`);
+	});
+	return source;
 }
 
 // Load the player files once and use a hash of their contents as the build
@@ -113,4 +187,4 @@ plugin.getConfig = async function (config) {
 	return config;
 };
 
-plugin._test = { loadRuntime, fsMarker };
+plugin._test = { loadRuntime, patches };
