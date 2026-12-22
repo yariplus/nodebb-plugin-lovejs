@@ -26,8 +26,11 @@ jobs:
       - name: Install the browsers
         run: npx playwright install --with-deps chromium firefox webkit
 
+      # Firefox has no WebGL without a screen.
       - name: Test
-        run: npm test
+        run: xvfb-run -a npm test
+        env:
+          ALL_BROWSERS: 1
 
       - name: Check the npm package
         run: node .github/check-package.js

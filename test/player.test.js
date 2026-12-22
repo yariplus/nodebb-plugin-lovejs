@@ -51,7 +51,13 @@ async function until(check, message) {
 
 async function play(page) {
 	await page.click('.lovejs-overlay button');
-	await page.waitForSelector('.lovejs-overlay', { state: 'hidden', timeout: 30000 });
+	// There is a button again if the game didn't start.
+	await page.waitForFunction(() => {
+		const overlay = document.querySelector('.lovejs-overlay');
+		return overlay.hidden || overlay.querySelector('button');
+	}, null, { timeout: 30000 });
+	const overlay = page.locator('.lovejs-overlay').first();
+	assert.ok(await overlay.isHidden(), await overlay.innerText());
 }
 
 describe('player', () => {
@@ -91,10 +97,10 @@ describe('player', () => {
 		await page.close();
 	});
 
-	// The browsers differ in what they let the sandboxed player do. Only GitHub's
-	// checks must have them all.
+	// The browsers differ in what they let the sandboxed player do. The Test
+	// workflow must have them all.
 	[firefox, webkit].forEach((type) => {
-		const missing = !process.env.CI && !fs.existsSync(type.executablePath());
+		const missing = !process.env.ALL_BROWSERS && !fs.existsSync(type.executablePath());
 		it(`runs a game in ${type.name()}`, { skip: missing && 'not installed' }, async () => {
 			const other = await type.launch({ firefoxUserPrefs: { 'webgl.force-enabled': true } });
 			try {
@@ -440,6 +446,117 @@ describe('player', () => {
 		await page.close();
 	});
 
+	it('keeps the place of sounds, also when the game pauses them twice', async () => {
+		const page = await browser.newPage();
+		const place = watch(page, 'place');
+		const sound = watch(page, 'sound');
+		await page.goto(`${site.url}/?game=sound-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').click();
+		const press = async (key) => {
+			place.length = 0;
+			await page.keyboard.press(key);
+			await until(() => place.length, 'the game should answer');
+			return Number(place.pop());
+		};
+		await press('t');
+		await until(async () => await press('a') > 0.6, 'the sound should play');
+		const paused = await press('t');
+		await press('t');
+		await page.waitForTimeout(200);
+		const again = await press('t');
+		assert.ok(again > paused, `${again} should come after ${paused}`);
+		const resumed = await press('t');
+		assert.ok(resumed >= again && resumed < again + 0.3, `${resumed} should be close to ${again}`);
+		const before = await press('a');
+		const faster = await press('f');
+		assert.ok(faster >= before && faster < before + 0.5, `${faster} should be close to ${before}`);
+
+		await page.keyboard.press('p');
+		await page.keyboard.press('e');
+		await until(() => sound.some(line => line.startsWith('e ')), 'the game should survive the end of its music');
+		await page.close();
+	});
+
+	it('turns on the sound when the reader first does something in the game', async () => {
+		const page = await browser.newPage();
+		await page.addInitScript(() => {
+			// As in Safari, which wants a click or a key first.
+			window.AudioContext = class extends window.AudioContext {
+				get state() {
+					return this.on ? 'running' : 'interrupted';
+				}
+
+				resume() {
+					this.on = true;
+					console.log('audio on');
+					return super.resume();
+				}
+			};
+		});
+		const audio = watch(page, 'audio');
+		await page.goto(`${site.url}/?game=sound-game`);
+		await play(page);
+		assert.deepStrictEqual(audio, []);
+		await page.frameLocator('iframe').locator('canvas').click();
+		await until(() => audio.length, 'the sound should be on');
+		await page.close();
+	});
+
+	it('lifts only the finger that the reader lifts', async () => {
+		const page = await browser.newPage();
+		const input = watch(page, 'input');
+		await page.goto(`${site.url}/?game=input-game`);
+		await play(page);
+		await until(() => input.includes('ready'), 'the game should start');
+		await page.frameLocator('iframe').locator('canvas').evaluate((canvas) => {
+			const finger = id => new Touch({ identifier: id, target: canvas, clientX: 50 * id, clientY: 50 });
+			const send = (type, touches, changed) => canvas.dispatchEvent(new TouchEvent(type, {
+				bubbles: true, cancelable: true, touches: touches, targetTouches: touches, changedTouches: changed,
+			}));
+			// Like Firefox, use the same object for a finger every time.
+			const first = finger(1);
+			const second = finger(2);
+			send('touchstart', [first], [first]);
+			send('touchmove', [first], [first]);
+			send('touchstart', [first, second], [second]);
+			send('touchend', [first], [second]);
+		});
+		await until(() => input.includes('touch up'), 'the game should hear about the lifted finger');
+		await page.waitForTimeout(200);
+		assert.deepStrictEqual(input.filter(line => line.startsWith('touch')), ['touch down', 'touch down', 'touch up']);
+		await page.close();
+	});
+
+	it('keeps a reply that NodeBB scrolled to in its place', async () => {
+		const page = await browser.newPage();
+		await page.addInitScript(() => {
+			window.addEventListener('action:ajaxify.end', () => {
+				window.replyTop = document.querySelector('.highlight').getBoundingClientRect().top;
+			});
+		});
+		await page.goto(`${site.url}/?reply=1`);
+		await page.waitForSelector('.lovejs-game');
+		const [before, now] = await page.evaluate(() => [
+			window.replyTop, document.querySelector('.highlight').getBoundingClientRect().top,
+		]);
+		assert.ok(Math.abs(now - before) < 2, `the reply went from ${before} to ${now}`);
+		await page.close();
+	});
+
+	it('works with the keyboard', async () => {
+		const page = await browser.newPage();
+		await page.goto(site.url);
+		await page.focus('.lovejs-overlay button');
+		await page.keyboard.press('Enter');
+		await page.waitForSelector('.lovejs-overlay', { state: 'hidden', timeout: 30000 });
+		await page.focus('.lovejs-bar button:has-text("Stop")');
+		await page.keyboard.press('Enter');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+		assert.strictEqual(await page.evaluate(() => document.activeElement.textContent.trim()), 'Play');
+		await page.close();
+	});
+
 	it('keeps running while the reader downloads a file', async () => {
 		const page = await browser.newPage();
 		await page.goto(site.url);
@@ -500,6 +617,9 @@ describe('player', () => {
 		await page.waitForSelector('.lovejs-overlay', { state: 'hidden', timeout: 30000 });
 		await page.keyboard.type('hello');
 		assert.strictEqual(await page.inputValue('textarea'), 'hello');
+		// Any click in the game moves it there.
+		await page.click('iframe', { button: 'right' });
+		await until(() => page.evaluate(() => document.activeElement.tagName === 'IFRAME'), 'the game should have the focus');
 		await page.close();
 	});
 

@@ -15,6 +15,14 @@ function love.mousepressed(x, y)
 	print("input press " .. x .. " " .. y)
 end
 
+function love.touchpressed(id, x, y)
+	print("input touch down")
+end
+
+function love.touchreleased(id, x, y)
+	print("input touch up")
+end
+
 function love.draw()
 	love.graphics.print("Do something", 10, 10)
 end

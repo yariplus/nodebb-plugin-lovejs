@@ -313,6 +313,7 @@
 		let maximised = false;
 		let run = 0;
 		let loading = null;
+		let stoppedByKey = false;
 
 		function setMaximised(on) {
 			maximised = on;
@@ -361,6 +362,12 @@
 				overlay.append(element('div', 'small', message));
 			}
 			overlay.hidden = false;
+			// Stop is hidden now. Don't make keyboard users start over at the top
+			// of the page, unless they went somewhere else meanwhile.
+			if (stoppedByKey && (document.activeElement === document.body || bar.contains(document.activeElement))) {
+				play.focus({ preventScroll: true });
+			}
+			stoppedByKey = false;
 		}
 
 		async function start() {
@@ -493,7 +500,8 @@
 
 		// Give the game a moment to quit by itself, so it can save. It answers
 		// with lovejs:quit.
-		stop.addEventListener('click', function () {
+		stop.addEventListener('click', function (event) {
+			stoppedByKey = event.detail === 0;
 			if (!frameWindow) {
 				// There is no game yet, or nothing listens in the frame yet.
 				return idle();
@@ -552,6 +560,17 @@
 			keys.forEach((key, i) => { strings[key] = values[i]; });
 		}
 
+		// NodeBB may already have scrolled to the post that a link or notification
+		// points to. Players above it push it down, and Safari doesn't make up for
+		// that at all, other browsers not always. So keep that post in its place,
+		// or else the first post in view.
+		const inView = Array.from(document.querySelectorAll('[component="post"]')).filter(function (post) {
+			const box = post.getBoundingClientRect();
+			return box.bottom > 0 && box.top < window.innerHeight;
+		});
+		const kept = inView.find(post => post.classList.contains('highlight')) || inView[0];
+		const keptTop = kept && kept.getBoundingClientRect().top;
+
 		// The last player added after each paragraph, so that several links in
 		// one paragraph get their players in the same order.
 		const lastAfter = new Map();
@@ -578,6 +597,10 @@
 				lastAfter.set(block, game);
 			}
 		});
+		const moved = kept ? kept.getBoundingClientRect().top - keptTop : 0;
+		if (moved) {
+			window.scrollBy({ top: moved, behavior: 'instant' });
+		}
 	}
 
 	$(window).on([

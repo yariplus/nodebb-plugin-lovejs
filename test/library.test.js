@@ -16,8 +16,8 @@ describe('library', () => {
 
 	it('makes all its changes to the bundled love.js', async () => {
 		const runtime = await plugin._test.loadRuntime();
-		plugin._test.patches.forEach(({ find, before = '', after = '' }) => {
-			assert.ok(runtime.includes(`${before}${find}${after}`), find);
+		plugin._test.patches.forEach(({ find, before = '', after = '', replace = before + find + after }) => {
+			assert.ok(runtime.includes(replace), find);
 		});
 	});
 

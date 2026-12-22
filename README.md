@@ -30,6 +30,7 @@ Known limitations:
 - A game also ends when its post is edited, or when NodeBB adds a link preview to the post.
 - An error in one of LÖVE's own functions stops the game in love.js, even inside `pcall`. Examples are reading a file that does not exist, writing into a folder that does not exist, and a shader that does not compile. Check files with `love.filesystem.getInfo` first.
 - Videos (`love.graphics.newVideo`) and turning off `t.modules.audio` in `conf.lua` stop the game too.
+- Threads (`love.thread`) do not run: `start` returns `false` without an error.
 - `love.event.quit("restart")` ends the game like any other quit; the reader can press Play again.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.
 
