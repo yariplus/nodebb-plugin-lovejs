@@ -1,0 +1,58 @@
+-- Test game: P plays streamed music and S stops all sound. B blocks the game
+-- for longer than the music that is ready to play. H does that and pauses the
+-- music at once, N pauses it in the next frame.
+local music, pauseNext
+
+-- Ten seconds of silence as a WAV file.
+local function silence()
+	local function number(value, bytes)
+		local out = {}
+		for i = 1, bytes do
+			out[i] = string.char(value % 256)
+			value = math.floor(value / 256)
+		end
+		return table.concat(out)
+	end
+	local rate, size = 44100, 882000
+	return "RIFF" .. number(36 + size, 4) .. "WAVEfmt " .. number(16, 4) .. number(1, 2) .. number(1, 2) ..
+		number(rate, 4) .. number(rate * 2, 4) .. number(2, 2) .. number(16, 2) .. "data" .. number(size, 4) ..
+		string.rep("\0", size)
+end
+
+function love.load()
+	music = love.audio.newSource(love.filesystem.newFileData(silence(), "music.wav"), "stream")
+	music:setLooping(true)
+end
+
+local function block()
+	local start = love.timer.getTime()
+	while love.timer.getTime() < start + 2 do end
+end
+
+function love.update()
+	if pauseNext then
+		pauseNext = false
+		music:pause()
+	end
+end
+
+function love.keypressed(key)
+	if key == "p" then
+		music:play()
+	elseif key == "b" then
+		block()
+	elseif key == "h" then
+		block()
+		music:pause()
+	elseif key == "n" then
+		block()
+		pauseNext = true
+	elseif key == "s" then
+		love.audio.stop()
+	end
+	print("sound " .. key .. " " .. tostring(music:isPlaying()))
+end
+
+function love.draw()
+	love.graphics.print("Listen", 10, 10)
+end

@@ -15,6 +15,9 @@
 	const maxGameMB = 100;
 	const maxGameBytes = maxGameMB * 1024 * 1024;
 
+	// How long a game may take to quit after the reader presses Stop.
+	const stopTimeout = 3000;
+
 	// How long to keep listening after the player is gone, for any saves it
 	// sent on the way out.
 	const listenAfterStop = 2000;
@@ -134,15 +137,23 @@
 			if (total > maxSaveBytes) {
 				return;
 			}
-			clean.push({ path: file.path, data: file.data });
+			clean.push({ path: file.path, data: file.data, mtime: Number(file.mtime) || 0 });
 		}
 		writeSaves(saveKey(src), clean);
 	}
 
+	// .love is also a domain, so links to people's profiles can end in it:
+	// /@name@example.love, /user/name@example.love, or /profile/example.love.
+	// The same goes for a whole address inside another, as in web archives.
+	const notAFile = new RegExp('/(?:(?:@|%40)[^/]*' +
+		'|(?:user|users|category|profile)/[^/]*' +
+		'|(?:[acmu]|accounts|video-channels)/[^/]*(?:@|%40)[^/]*' +
+		'|https?:/+[^/]*)$', 'i');
+
 	function isLoveFile(link) {
 		try {
 			const url = new URL(link.href, window.location.href);
-			return /^https?:$/.test(url.protocol) && /\.love$/i.test(url.pathname);
+			return /^https?:$/.test(url.protocol) && /\.love$/i.test(url.pathname) && !notAFile.test(url.pathname);
 		} catch (err) {
 			return false;
 		}
@@ -199,10 +210,10 @@
 		}
 	}
 
-	// Download the game with progress, bailing out as soon as it goes over the
-	// size limit.
-	async function fetchGame(src, onProgress) {
-		const res = await fetch(src, { credentials: 'same-origin' });
+	// Download the game, bailing out as soon as it goes over the size limit.
+	// onProgress gets a percentage, or nothing if the size isn't known.
+	async function fetchGame(src, signal, onProgress) {
+		const res = await fetch(src, { credentials: 'same-origin', signal: signal });
 		if (!res.ok) {
 			throw new Error(res.statusText);
 		}
@@ -232,9 +243,7 @@
 				throw new RangeError('too large');
 			}
 			chunks.push(value);
-			if (length) {
-				onProgress(Math.min(99, Math.floor((received / length) * 100)));
-			}
+			onProgress(length ? Math.min(99, Math.floor((received / length) * 100)) : undefined);
 		}
 		const bytes = new Uint8Array(received);
 		let offset = 0;
@@ -260,9 +269,25 @@
 		return res.arrayBuffer();
 	}
 
+	// What to call the game: the link's text, the text of its picture, or the
+	// name of the file.
+	function gameName(link) {
+		const image = link.querySelector('img[alt]');
+		const text = link.textContent.trim() || (image && image.alt.trim());
+		if (text) {
+			return text;
+		}
+		const file = new URL(link.href).pathname.split('/').pop();
+		try {
+			return decodeURIComponent(file);
+		} catch (err) {
+			return file;
+		}
+	}
+
 	function build(link) {
 		const src = link.href;
-		const name = link.textContent.trim() || src.split('/').pop();
+		const name = gameName(link);
 
 		const game = element('div', 'lovejs-game');
 		const stage = element('div', 'lovejs-stage');
@@ -287,6 +312,7 @@
 		let frameWindow = null;
 		let maximised = false;
 		let run = 0;
+		let loading = null;
 
 		function setMaximised(on) {
 			maximised = on;
@@ -300,6 +326,10 @@
 
 		function reset() {
 			run += 1;
+			if (loading) {
+				loading.abort();
+				loading = null;
+			}
 			if (fullscreenElement() === stage) {
 				exitFullscreen();
 			}
@@ -307,6 +337,9 @@
 				setMaximised(false);
 			}
 			if (frame) {
+				// Write the last saves now rather than after saveInterval, in
+				// case the reader closes the page next.
+				writeSavesNow(saveKey(src));
 				frame.remove();
 				frame = null;
 				frameWindow = null;
@@ -314,31 +347,8 @@
 			stage.style.aspectRatio = '';
 			stage.style.maxWidth = '';
 			stop.hidden = true;
+			stop.disabled = false;
 			fullscreen.hidden = true;
-		}
-
-		// Ask the game to flush its saves and give them a moment to arrive
-		// before tearing the player down.
-		function flush() {
-			const win = frameWindow;
-			if (!win) {
-				return Promise.resolve();
-			}
-			return new Promise(function (resolve) {
-				const timer = setTimeout(done, 1000);
-				function done() {
-					clearTimeout(timer);
-					window.removeEventListener('message', onFlushed);
-					resolve();
-				}
-				function onFlushed(event) {
-					if (event.source === win && event.data && event.data.type === 'lovejs:flushed') {
-						done();
-					}
-				}
-				window.addEventListener('message', onFlushed);
-				win.postMessage({ type: 'lovejs:flush' }, '*');
-			});
 		}
 
 		function idle(message) {
@@ -357,6 +367,9 @@
 			const thisRun = run;
 			const status = element('div', '', strings.loading);
 			overlay.replaceChildren(status);
+			stop.hidden = false;
+			const controller = new AbortController();
+			loading = controller;
 
 			let bytes;
 			let wasm;
@@ -364,8 +377,13 @@
 			try {
 				saves = await loadSaves(src);
 				[bytes, wasm] = await Promise.all([
-					fetchGame(src, function (percent) {
-						status.textContent = format(strings['loading-progress'], percent);
+					fetchGame(src, controller.signal, function (percent) {
+						if (!game.isConnected) {
+							// The reader left the page or the post was edited.
+							controller.abort();
+						} else if (percent !== undefined) {
+							status.textContent = format(strings['loading-progress'], percent);
+						}
 					}),
 					fetchRuntime(),
 				]);
@@ -381,6 +399,7 @@
 			if (!game.isConnected || run !== thisRun) {
 				return;
 			}
+			loading = null;
 
 			frame = element('iframe');
 			frame.setAttribute('sandbox', sandbox);
@@ -393,15 +412,13 @@
 
 			frame.src = `${playerBase()}/player`;
 			stage.prepend(frame);
-			stop.hidden = false;
 			fullscreen.hidden = false;
 
 			// Hold on to the frame's window. It doesn't change while loading and
-			// still matches event.source after the frame is removed, which is
-			// when the last saves come in.
+			// still matches event.source after the frame is removed. Some
+			// browsers let the frame send its last saves then.
 			const current = frame;
 			const win = frame.contentWindow;
-			frameWindow = win;
 			const live = function () {
 				return frame === current && run === thisRun;
 			};
@@ -427,6 +444,7 @@
 				} else if (!live()) {
 					// Player is gone; ignore everything but saves.
 				} else if (data.type === 'lovejs:ready' && bytes) {
+					frameWindow = win;
 					// Opaque origin, so there's no target origin to give but '*'.
 					win.postMessage({ type: 'lovejs:game', bytes: bytes, wasm: wasm, saves: saves }, '*', [bytes, wasm]);
 					bytes = null;
@@ -436,7 +454,12 @@
 					// the rest of the page.
 					if (!overlay.hidden) {
 						overlay.hidden = true;
-						current.focus();
+						// The reader may have started typing somewhere else while
+						// the game was loading. Leave the focus there.
+						const active = document.activeElement;
+						if (!active || active === document.body || game.contains(active)) {
+							current.focus({ preventScroll: true });
+						}
 					}
 				} else if (data.type === 'lovejs:size') {
 					const width = parseInt(data.width, 10);
@@ -447,6 +470,8 @@
 						stage.style.aspectRatio = `${width} / ${height}`;
 						stage.style.maxWidth = `min(${width}px, ${maxStageHeight} * ${width} / ${height})`;
 					}
+				} else if (data.type === 'lovejs:quit') {
+					idle();
 				} else if (data.type === 'lovejs:error') {
 					idle(strings['error.crash']);
 				}
@@ -466,17 +491,21 @@
 			}, 1000);
 		}
 
-		stop.addEventListener('click', async function () {
-			stop.disabled = true;
-			try {
-				await flush();
-			} finally {
-				stop.disabled = false;
+		// Give the game a moment to quit by itself, so it can save. It answers
+		// with lovejs:quit.
+		stop.addEventListener('click', function () {
+			if (!frameWindow) {
+				// There is no game yet, or nothing listens in the frame yet.
+				return idle();
 			}
-			// Write the last saves now rather than after saveInterval, in case
-			// the reader closes the page next.
-			writeSavesNow(saveKey(src));
-			idle();
+			const thisRun = run;
+			stop.disabled = true;
+			frameWindow.postMessage({ type: 'lovejs:stop' }, '*');
+			setTimeout(function () {
+				if (run === thisRun) {
+					idle();
+				}
+			}, stopTimeout);
 		});
 		fullscreen.addEventListener('click', function () {
 			if (maximised) {
@@ -497,12 +526,21 @@
 		return game;
 	}
 
+	// NodeBB doesn't always say when it replaces a post's content. Link previews,
+	// for one, arrive later without an action:posts.edited. So keep an eye on the
+	// posts that have games.
+	const contentObserver = new MutationObserver(function () {
+		scan();
+	});
+
 	async function scan() {
 		// The player's Download button is also a .love link. Skip links inside
-		// a player or every scan would nest another one.
+		// a player or every scan would nest another one. Also leave the links on
+		// the World page alone: it cuts posts down to a few lines, which would
+		// show a player as a black strip without its buttons.
 		const links = Array.from(document.querySelectorAll(
 			'[component="post/content"] a[href], [component="composer"] .preview a[href]'
-		)).filter(link => !link.dataset.lovejs && !link.closest('.lovejs-game') && isLoveFile(link));
+		)).filter(link => !link.dataset.lovejs && !link.closest('.lovejs-game, [class*="line-clamp"]') && isLoveFile(link));
 		if (!links.length) {
 			return;
 		}
@@ -522,11 +560,18 @@
 				return;
 			}
 			link.dataset.lovejs = '1';
+			const content = link.closest('[component="post/content"]');
+			if (content) {
+				contentObserver.observe(content, { childList: true });
+			}
 			const game = build(link);
 			// Replace the link if it's alone in its paragraph, otherwise add
-			// the player after the paragraph.
-			const block = link.closest('p') || link;
-			if (block !== link && block.textContent.trim() === link.textContent.trim() && block.children.length === 1) {
+			// the player after the paragraph. Keep a picture that links to the
+			// game, and don't squeeze the player into a table's cell.
+			const block = link.closest('table') || link.closest('p') || link;
+			const alone = block.tagName === 'P' && block.children.length === 1 &&
+				block.textContent.trim() === link.textContent.trim() && !link.querySelector('img:not(.emoji)');
+			if (alone) {
 				block.replaceWith(game);
 			} else {
 				(lastAfter.get(block) || block).after(game);

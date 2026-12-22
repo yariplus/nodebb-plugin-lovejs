@@ -13,9 +13,11 @@ describe('library', () => {
 	});
 	after(() => site.server.close());
 
-	it('finds the file system marker in the bundled love.js', async () => {
+	it('makes all its changes to the bundled love.js', async () => {
 		const runtime = await plugin._test.loadRuntime();
-		assert.ok(runtime.includes(`Module["FS"]=FS;${plugin._test.fsMarker}`));
+		plugin._test.patches.forEach(({ find, before = '', after = '' }) => {
+			assert.ok(runtime.includes(`${before}${find}${after}`), find);
+		});
 	});
 
 	it('names the player build in the client config', () => {
