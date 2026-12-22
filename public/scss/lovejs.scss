@@ -60,6 +60,19 @@
 	white-space: nowrap;
 }
 
+// On a phone the buttons leave no room for the name, so give it its own line.
+@media (max-width: 575.98px) {
+	.lovejs-game:not(.lovejs-maximised) {
+		.lovejs-bar {
+			flex-wrap: wrap;
+		}
+
+		.lovejs-name {
+			flex-basis: 100%;
+		}
+	}
+}
+
 // Fallback for browsers without fullscreen for the player (iPhone Safari):
 // fill the window instead.
 .lovejs-game.lovejs-maximised {
