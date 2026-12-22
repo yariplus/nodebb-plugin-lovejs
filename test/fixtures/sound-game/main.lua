@@ -1,6 +1,7 @@
--- Test game: P plays streamed music, B blocks the game for a while, and S
--- stops all sound.
-local music
+-- Test game: P plays streamed music and S stops all sound. B blocks the game
+-- for longer than the music that is ready to play. H does that and pauses the
+-- music at once, N pauses it in the next frame.
+local music, pauseNext
 
 -- Ten seconds of silence as a WAV file.
 local function silence()
@@ -12,7 +13,7 @@ local function silence()
 		end
 		return table.concat(out)
 	end
-	local rate, size = 8000, 160000
+	local rate, size = 44100, 882000
 	return "RIFF" .. number(36 + size, 4) .. "WAVEfmt " .. number(16, 4) .. number(1, 2) .. number(1, 2) ..
 		number(rate, 4) .. number(rate * 2, 4) .. number(2, 2) .. number(16, 2) .. "data" .. number(size, 4) ..
 		string.rep("\0", size)
@@ -23,12 +24,29 @@ function love.load()
 	music:setLooping(true)
 end
 
+local function block()
+	local start = love.timer.getTime()
+	while love.timer.getTime() < start + 2 do end
+end
+
+function love.update()
+	if pauseNext then
+		pauseNext = false
+		music:pause()
+	end
+end
+
 function love.keypressed(key)
 	if key == "p" then
 		music:play()
 	elseif key == "b" then
-		local start = love.timer.getTime()
-		while love.timer.getTime() < start + 1.5 do end
+		block()
+	elseif key == "h" then
+		block()
+		music:pause()
+	elseif key == "n" then
+		block()
+		pauseNext = true
 	elseif key == "s" then
 		love.audio.stop()
 	end

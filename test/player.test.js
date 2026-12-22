@@ -349,6 +349,15 @@ describe('player', () => {
 		await page.mouse.move(box.x + 150, box.y + 75);
 		await page.mouse.wheel(0, 100);
 		await until(() => input.includes('wheel 0 -1'), `one notch should be one step, not ${input}`);
+		// Firefox counts in lines, but only for a page that asks for the unit first.
+		await page.frameLocator('iframe').locator('canvas').evaluate((canvas) => {
+			let asked = false;
+			const event = new WheelEvent('wheel', { bubbles: true, cancelable: true });
+			Object.defineProperty(event, 'deltaMode', { get: () => { asked = true; return 1; } });
+			Object.defineProperty(event, 'deltaY', { get: () => (asked ? -3 : -57) });
+			canvas.dispatchEvent(event);
+		});
+		await until(() => input.includes('wheel 0 1'), `three lines should be one step, not ${input}`);
 
 		await page.keyboard.press('a');
 		await page.keyboard.press('Space');
@@ -371,20 +380,24 @@ describe('player', () => {
 		await page.close();
 	});
 
-	it('keeps music going after a long frame, and stops all sound at once', async () => {
+	it('keeps music going after a long frame, unless the game pauses or stops it', async () => {
 		const page = await browser.newPage();
 		const sound = watch(page, 'sound');
 		await page.goto(`${site.url}/?game=sound-game`);
 		await play(page);
 		await page.frameLocator('iframe').locator('canvas').click();
-		for (const [key, line] of [['p', 'p true'], ['b', 'b true'], ['x', 'x true'], ['s', 's false'], ['x', 'x false']]) {
-			// eslint-disable-next-line no-await-in-loop
+		// Each key, and whether the music should be playing a moment later.
+		for (const [key, playing] of [['p', true], ['b', true], ['h', false], ['p', true], ['n', false], ['p', true], ['s', false]]) {
+			/* eslint-disable no-await-in-loop */
 			await page.keyboard.press(key);
-			// eslint-disable-next-line no-await-in-loop
 			await until(() => sound.length, 'the game should answer');
-			assert.strictEqual(sound.pop(), line);
-			// eslint-disable-next-line no-await-in-loop
 			await page.waitForTimeout(400);
+			sound.length = 0;
+			await page.keyboard.press('x');
+			await until(() => sound.length, 'the game should answer');
+			assert.strictEqual(sound.pop(), `x ${playing}`, `after ${key}`);
+			sound.length = 0;
+			/* eslint-enable no-await-in-loop */
 		}
 		await page.close();
 	});
@@ -490,6 +503,17 @@ describe('player', () => {
 		await until(() => site.slow.open === 1, 'the download should start again');
 		await page.evaluate(() => document.querySelector('.lovejs-game').remove());
 		await until(() => site.slow.open === 0, 'leaving should end the download');
+		await page.close();
+	});
+
+	it('stops at once while the player itself is still loading', async () => {
+		const page = await browser.newPage();
+		await page.route('**/player.js', () => {});
+		await page.goto(site.url);
+		await page.click('.lovejs-overlay button');
+		await page.waitForSelector('.lovejs-stage iframe', { state: 'attached' });
+		await page.click('.lovejs-bar button:has-text("Stop")');
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")', { timeout: 1000 });
 		await page.close();
 	});
 

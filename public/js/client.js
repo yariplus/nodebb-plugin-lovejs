@@ -419,7 +419,6 @@
 			// browsers let the frame send its last saves then.
 			const current = frame;
 			const win = frame.contentWindow;
-			frameWindow = win;
 			const live = function () {
 				return frame === current && run === thisRun;
 			};
@@ -445,6 +444,7 @@
 				} else if (!live()) {
 					// Player is gone; ignore everything but saves.
 				} else if (data.type === 'lovejs:ready' && bytes) {
+					frameWindow = win;
 					// Opaque origin, so there's no target origin to give but '*'.
 					win.postMessage({ type: 'lovejs:game', bytes: bytes, wasm: wasm, saves: saves }, '*', [bytes, wasm]);
 					bytes = null;
@@ -495,6 +495,7 @@
 		// with lovejs:quit.
 		stop.addEventListener('click', function () {
 			if (!frameWindow) {
+				// There is no game yet, or nothing listens in the frame yet.
 				return idle();
 			}
 			const thisRun = run;

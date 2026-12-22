@@ -83,23 +83,29 @@ const patches = [
 		find: 'AL.setSourceState(src,4116);break',
 		before: 'src.ranDry=src.type===4137;',
 	},
-	{
-		lost: 'music may start again after it was stopped',
-		find: 'function _alSourceStop(sourceId){',
+	...['Stop', 'Pause'].map(name => ({
+		lost: 'music may start again after it was stopped or paused',
+		find: `function _alSource${name}(sourceId){`,
 		after: 'if(AL.currentCtx&&AL.currentCtx.sources[sourceId])AL.currentCtx.sources[sourceId].ranDry=false;',
-	},
+	})),
 	{
 		lost: 'music may stop when the tab is hidden',
 		find: 'src.type=4137;',
-		after: 'if(src.ranDry){src.ranDry=false;src.state=4114;src.bufOffset=0;src.bufStartTime=Number.NEGATIVE_INFINITY}',
+		// Not if the game paused it in the same frame.
+		after: 'if(src.ranDry&&src.state===4116){src.state=4114;src.bufOffset=0;src.bufStartTime=Number.NEGATIVE_INFINITY}' +
+			'src.ranDry=false;',
 	},
 
 	// This SDL passes on how far the browser would scroll, about 100 pixels for
 	// one notch of the wheel. Turn it into notches the way later versions do.
+	// Read deltaMode first: only then does Firefox count in lines, always three
+	// for a notch. Its number of pixels depends on the font.
 	{
 		lost: 'the mouse wheel will be too fast',
-		find: 'HEAP32[wheelEvent+88>>2]=e["deltaMode"];',
-		after: 'for(var i=64;i<88;i+=8)HEAPF64[wheelEvent+i>>3]/=[100,3,1/80][e["deltaMode"]];',
+		find: 'HEAPF64[wheelEvent+64>>3]=e["deltaX"];HEAPF64[wheelEvent+72>>3]=e["deltaY"];' +
+			'HEAPF64[wheelEvent+80>>3]=e["deltaZ"];HEAP32[wheelEvent+88>>2]=e["deltaMode"];',
+		before: 'var notch=[100,3,1/80][e["deltaMode"]];',
+		after: 'for(var i=64;i<88;i+=8)HEAPF64[wheelEvent+i>>3]/=notch;',
 	},
 ];
 
