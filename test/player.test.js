@@ -247,4 +247,12 @@ describe('player', () => {
 		assert.deepStrictEqual(saves, { [oldKey]: 'old', [`${oldKey}?copy=2`]: 'restored:old' });
 		await page.close();
 	});
+
+	it('shows the players for one paragraph in the order of its links', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?pair=1`);
+		await page.waitForSelector('.lovejs-game');
+		assert.deepStrictEqual(await page.locator('.lovejs-name').allTextContents(), ['Test game', 'One', 'Two']);
+		await page.close();
+	});
 });

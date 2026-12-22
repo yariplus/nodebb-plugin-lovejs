@@ -37,6 +37,7 @@ async function start() {
 	});
 	app.get('/', (req, res) => {
 		// ?game=<fixture name>, and optionally &query=<query string for its link>.
+		// &pair=1 adds a post with two games in one paragraph.
 		const name = /^[\w-]+$/.test(req.query.game || '') ? req.query.game : 'game';
 		const query = /^[\w=&]+$/.test(req.query.query || '') ? `?${req.query.query}` : '';
 		const game = `/${name}.love${query}`;
@@ -54,6 +55,7 @@ async function start() {
 </script>
 <script src="/client.js"></script>
 <div component="post/content"><p><a href="${game}">Test game</a></p></div>
+${req.query.pair ? '<div component="post/content"><p>Two games: <a href="/game.love">One</a> and <a href="/tall-game.love">Two</a></p></div>' : ''}
 <script>window.dispatchEvent(new Event('action:ajaxify.end'));</script>
 </body></html>`);
 	});
