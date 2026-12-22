@@ -19,14 +19,29 @@ const sandbox = 'allow-scripts allow-pointer-lock';
 // No 'unsafe-eval': love.js only uses eval for an error alert, which the
 // sandbox blocks anyway, and a game that breaks the runtime's memory must
 // not be able to reach it.
-const playerPolicy = [
-	`sandbox ${sandbox}`,
-	"default-src 'none'",
-	"script-src 'self' 'wasm-unsafe-eval'",
-	"style-src 'unsafe-inline'",
-	'img-src data:',
-	"connect-src 'none'",
-].join('; ');
+// In Safari 'self' matches nothing here, because the sandboxed player has no
+// origin. So name the forum's address as well: the one in config.json, and the
+// one the browser asked for, since a forum can have more than one.
+function playerPolicy(host) {
+	const forum = [forumOrigin(), `http://${host}`, `https://${host}`]
+		.filter(origin => /^https?:\/\/[\w.-]+(:\d+)?$/.test(origin));
+	return [
+		`sandbox ${sandbox}`,
+		"default-src 'none'",
+		`script-src ${[...new Set(["'self'", ...forum])].join(' ')} 'wasm-unsafe-eval'`,
+		"style-src 'unsafe-inline'",
+		'img-src data:',
+		"connect-src 'none'",
+	].join('; ');
+}
+
+function forumOrigin() {
+	try {
+		return new URL(require.main.require('nconf').get('url')).origin;
+	} catch (err) {
+		return '';
+	}
+}
 
 // Changes to our copy of love.js. Each one looks for `find` in the code and
 // puts `before` or `after` next to it. `lost` is what goes wrong without it.
@@ -129,9 +144,10 @@ async function loadRuntime() {
 	return source;
 }
 
-// Load the player files once and use a hash of their contents as the build
-// id. Player URLs include it, so browsers can cache them forever and never
-// mix files from two plugin versions.
+// Load the player files once and use a hash of their contents, and of the
+// policy that browsers keep with them, as the build id. Player URLs include it,
+// so browsers can cache them forever and never mix files from two plugin
+// versions.
 async function loadFiles() {
 	const runtime = await loadRuntime();
 	const [html, player, wasm] = await Promise.all([
@@ -149,6 +165,7 @@ async function loadFiles() {
 	Object.keys(files).forEach((name) => {
 		hash.update(name).update(files[name].body);
 	});
+	hash.update(playerPolicy(''));
 	return { build: hash.digest('hex').slice(0, 12), files };
 }
 
@@ -175,7 +192,7 @@ plugin.onLoad = async function ({ router }) {
 			'Cache-Control': current ? 'public, max-age=31536000, immutable' : 'no-cache',
 		});
 		if (req.params.file === 'player') {
-			res.set('Content-Security-Policy', playerPolicy);
+			res.set('Content-Security-Policy', playerPolicy(req.get('host')));
 		} else {
 			// The sandboxed player has a null origin, so these requests are
 			// cross-origin. The files are public anyway.

@@ -1,10 +1,12 @@
 'use strict';
 
-// Runs a real game in Chromium. Set CHROMIUM_PATH to use a different browser
-// than the one Playwright installed.
+// Runs real games in Chromium, and one in Firefox and in WebKit (Safari's
+// engine). Set CHROMIUM_PATH to use a different Chromium than the one Playwright
+// installed.
 const assert = require('assert');
+const fs = require('fs');
 const { describe, it, before, after } = require('node:test');
-const { chromium } = require('playwright');
+const { chromium, firefox, webkit } = require('playwright');
 
 const { start } = require('./server');
 
@@ -87,6 +89,27 @@ describe('player', () => {
 			};
 		}), null, { timeout: 5000 });
 		await page.close();
+	});
+
+	// The browsers differ in what they let the sandboxed player do. Only GitHub's
+	// checks must have them all.
+	[firefox, webkit].forEach((type) => {
+		const missing = !process.env.CI && !fs.existsSync(type.executablePath());
+		it(`runs a game in ${type.name()}`, { skip: missing && 'not installed' }, async () => {
+			const other = await type.launch({ firefoxUserPrefs: { 'webgl.force-enabled': true } });
+			try {
+				const page = await other.newPage();
+				await page.goto(site.url);
+				await play(page);
+				await page.frameLocator('iframe').locator('canvas').click();
+				await page.keyboard.press('x');
+				await page.click('.lovejs-bar button:has-text("Stop")');
+				await page.waitForSelector('.lovejs-overlay button:has-text("Play")');
+				assert.strictEqual(await readSave(page), 'second');
+			} finally {
+				await other.close();
+			}
+		});
 	});
 
 	it('fills the window when the browser has no fullscreen', async () => {
@@ -343,8 +366,7 @@ describe('player', () => {
 		await page.goto(`${site.url}/?game=input-game`);
 		await page.evaluate(() => { document.body.style.height = '3000px'; });
 		await play(page);
-		// The window opens just after the game starts, and only then listens.
-		await page.waitForFunction(() => document.querySelector('.lovejs-stage').style.aspectRatio);
+		await until(() => input.includes('ready'), 'the game should start');
 		const box = await page.locator('iframe').boundingBox();
 		await page.mouse.move(box.x + 150, box.y + 75);
 		await page.mouse.wheel(0, 100);
@@ -377,6 +399,22 @@ describe('player', () => {
 		await page.mouse.down();
 		await page.mouse.move(box.x + 160, box.y + 75);
 		assert.ok(await captured, 'the player should follow the mouse while a button is down');
+		await page.close();
+	});
+
+	it('tells the game where a click is when the mouse has not moved', async () => {
+		const page = await browser.newPage();
+		const input = watch(page, 'input');
+		await page.goto(`${site.url}/?game=input-game`);
+		await play(page);
+		await until(() => input.includes('ready'), 'the game should start');
+		// Playwright always moves the mouse first, so press it from inside.
+		await page.frameLocator('iframe').locator('canvas').evaluate((canvas) => {
+			canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 100, clientY: 75 }));
+		});
+		await until(() => input.some(line => line.startsWith('press ')), 'the game should get the click');
+		// On the test page the canvas is 200 x 150 pixels, 50 from the left.
+		assert.strictEqual(input.pop(), 'press 80 120');
 		await page.close();
 	});
 

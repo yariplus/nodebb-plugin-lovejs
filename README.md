@@ -43,11 +43,11 @@ Known limitations:
 ```sh
 npm ci
 npm run lint
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 npm test
 ```
 
-The tests start the plugin's routes in Express and play a small test game in Chromium.
+The tests start the plugin's routes in Express and play small test games in Chromium, and one in Firefox and in WebKit, Safari's engine. Without those two browsers, their tests are skipped.
 
 ## Releasing
 

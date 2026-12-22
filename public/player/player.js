@@ -397,6 +397,19 @@
 			}
 		}
 	});
+	// SDL takes the place of a click from the mouse's last move. That's wrong if
+	// the game appeared, scrolled or changed size under a mouse that stood still
+	// since, so report the place again. SDL ignores it if nothing changed.
+	window.addEventListener('mousedown', function (event) {
+		canvas.dispatchEvent(new MouseEvent('mousemove', {
+			bubbles: true,
+			clientX: event.clientX,
+			clientY: event.clientY,
+			screenX: event.screenX,
+			screenY: event.screenY,
+			buttons: event.buttons,
+		}));
+	}, true);
 	canvas.addEventListener('contextmenu', function (event) {
 		event.preventDefault();
 	});
