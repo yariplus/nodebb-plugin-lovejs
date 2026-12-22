@@ -514,6 +514,9 @@
 			keys.forEach((key, i) => { strings[key] = values[i]; });
 		}
 
+		// The last player added after each paragraph, so that several links in
+		// one paragraph get their players in the same order.
+		const lastAfter = new Map();
 		links.forEach(function (link) {
 			if (link.dataset.lovejs) {
 				return;
@@ -526,7 +529,8 @@
 			if (block !== link && block.textContent.trim() === link.textContent.trim() && block.children.length === 1) {
 				block.replaceWith(game);
 			} else {
-				block.after(game);
+				(lastAfter.get(block) || block).after(game);
+				lastAfter.set(block, game);
 			}
 		});
 	}
