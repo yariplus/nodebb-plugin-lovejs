@@ -79,6 +79,8 @@
 		}
 	}
 
+	let graphicsLost = false;
+
 	// The game ended by itself, with love.event.quit() for example. Wait until
 	// LÖVE has closed its files, then send the last saves.
 	function quit() {
@@ -86,6 +88,9 @@
 			if (!canvas.getContext('webgl') && !canvas.getContext('webgl2')) {
 				// LÖVE also just ends if it can't draw at all.
 				fail('WebGL is not available');
+			}
+			if (graphicsLost) {
+				fail('The browser took the graphics away');
 			}
 			if (!finished) {
 				finished = true;
@@ -431,8 +436,10 @@
 	// The browser took the graphics away, after a driver problem or because too
 	// many games are running. The picture would stay black, so end the game.
 	canvas.addEventListener('webglcontextlost', function () {
+		graphicsLost = true;
 		stop();
-		setTimeout(fail, 3000, 'The browser took the graphics away');
+		// Some games don't let themselves be stopped.
+		setTimeout(quit, 3000);
 	});
 	canvas.addEventListener('contextmenu', function (event) {
 		event.preventDefault();

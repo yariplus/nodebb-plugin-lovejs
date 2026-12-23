@@ -299,8 +299,10 @@
 		download.href = src;
 		download.download = '';
 		// A link to another site may lead to a page instead. Open it where the
-		// link would have, or it could take the place of a running game.
-		download.target = link.target;
+		// link would have, or it could take the place of a running game. NodeBB
+		// has a setting for that, which it applies when a link is clicked.
+		const outside = new URL(src).origin !== window.location.origin;
+		download.target = link.target || (outside && config.openOutgoingLinksInNewTab ? '_blank' : '');
 		download.rel = link.rel;
 		download.append(element('i', 'fa fa-fw fa-download'), ` ${strings.download}`);
 		// Stop NodeBB's ajaxify from handling the click.
