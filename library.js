@@ -263,7 +263,15 @@ const patches = [
 	{
 		lost: 'images with 16 bits a color will be wrong',
 		find: 'GLctx.texSubImage2D(target,level,xoffset,yoffset,width,height,format,type,pixelData)',
-		before: 'if(type===5123&&format===6408&&pixelData){type=5121;pixelData=Uint8Array.from(pixelData,function(v){return v>>8})}',
+		before: 'if(type===5123&&format===6408&&pixelData){type=5121;var bytes=new Uint8Array(pixelData.length);' +
+			'for(var i=0;i<bytes.length;i++)bytes[i]=pixelData[i]>>8;pixelData=bytes}',
+	},
+	{
+		lost: 'canvases with 16 bits a color will be read as black',
+		find: 'GLctx.readPixels(x,y,width,height,format,type,pixelData)',
+		before: 'if(type===5123&&format===6408){var bytes=new Uint8Array(pixelData.length);' +
+			'GLctx.readPixels(x,y,width,height,format,5121,bytes);' +
+			'for(var i=0;i<bytes.length;i++)pixelData[i]=bytes[i]*257;return}',
 	},
 	{
 		lost: 'some images with mipmaps will crash games',

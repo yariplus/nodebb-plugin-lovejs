@@ -521,6 +521,10 @@
 				}
 			}, stopTimeout);
 		});
+		// Leave the focus in the game. Many games pause when they lose it.
+		fullscreen.addEventListener('mousedown', function (event) {
+			event.preventDefault();
+		});
 		fullscreen.addEventListener('click', function () {
 			if (maximised) {
 				setMaximised(false);

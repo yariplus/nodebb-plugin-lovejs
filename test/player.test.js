@@ -682,9 +682,16 @@ describe('player', () => {
 		await page.goto(`${site.url}/?game=graphics-game`);
 		await play(page);
 		await until(() => depth.length, 'the game should start');
-		assert.deepStrictEqual(graphics, ['rgba8 100 255 200']);
+		assert.deepStrictEqual(graphics, ['rgba8 100 255 200 255']);
 		assert.deepStrictEqual(depth, ['255 0'], 'the closest square should be in front');
 		assert.ok(!focus.includes('false'), 'the game should not lose the focus');
+
+		// Nor when the reader presses Fullscreen.
+		await page.click('.lovejs-bar button:has-text("Fullscreen")');
+		await page.waitForFunction(() => document.fullscreenElement);
+		await page.evaluate(() => document.exitFullscreen());
+		await page.waitForTimeout(300);
+		assert.ok(!focus.includes('false'), 'the game should keep the focus');
 		await page.close();
 	});
 
