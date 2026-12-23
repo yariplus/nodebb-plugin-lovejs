@@ -1,7 +1,9 @@
 -- Test game: P plays streamed music and S stops all sound. B blocks the game
 -- for longer than the music that is ready to play. H does that and pauses the
--- music at once, N pauses it in the next frame.
-local music, pauseNext
+-- music at once, N pauses it in the next frame. E moves it to its end. T plays or
+-- pauses a sound that isn't streamed, A tells how far that is, and F doubles its
+-- speed.
+local music, sound, pauseNext
 
 -- Ten seconds of silence as a WAV file.
 local function silence()
@@ -22,6 +24,7 @@ end
 function love.load()
 	music = love.audio.newSource(love.filesystem.newFileData(silence(), "music.wav"), "stream")
 	music:setLooping(true)
+	sound = love.audio.newSource(love.sound.newSoundData(441000, 44100, 16, 1), "static")
 end
 
 local function block()
@@ -49,6 +52,19 @@ function love.keypressed(key)
 		pauseNext = true
 	elseif key == "s" then
 		love.audio.stop()
+	elseif key == "e" then
+		music:seek(music:getDuration())
+		music:tell()
+	elseif key == "t" or key == "a" or key == "f" then
+		if key == "t" and sound:isPlaying() then
+			sound:pause()
+		elseif key == "t" then
+			sound:play()
+		elseif key == "f" then
+			sound:setPitch(2)
+		end
+		print("place " .. sound:tell())
+		return
 	end
 	print("sound " .. key .. " " .. tostring(music:isPlaying()))
 end

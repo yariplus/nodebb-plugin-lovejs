@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const http = require('http');
 const { describe, it, before, after } = require('node:test');
 
 const plugin = require('../library');
@@ -15,8 +16,8 @@ describe('library', () => {
 
 	it('makes all its changes to the bundled love.js', async () => {
 		const runtime = await plugin._test.loadRuntime();
-		plugin._test.patches.forEach(({ find, before = '', after = '' }) => {
-			assert.ok(runtime.includes(`${before}${find}${after}`), find);
+		plugin._test.patches.forEach(({ find, before = '', after = '', replace = before + find + after }) => {
+			assert.ok(runtime.includes(replace), find);
 		});
 	});
 
@@ -28,16 +29,30 @@ describe('library', () => {
 		const res = await fetch(`${site.url}/lovejs/${site.config.lovejs.build}/player`);
 		assert.strictEqual(res.status, 200);
 		const policy = res.headers.get('content-security-policy').split('; ');
+		const { host } = new URL(site.url);
 		assert.deepStrictEqual(policy, [
 			'sandbox allow-scripts allow-pointer-lock',
 			"default-src 'none'",
-			"script-src 'self' 'wasm-unsafe-eval'",
+			// Safari needs the forum's address, as it ignores 'self' here.
+			`script-src 'self' http://${host} https://${host} 'wasm-unsafe-eval'`,
 			"style-src 'unsafe-inline'",
 			'img-src data:',
 			"connect-src 'none'",
 		]);
 		assert.match(res.headers.get('cache-control'), /immutable/);
 		assert.match(res.headers.get('content-type'), /^text\/html/);
+	});
+
+	it('keeps a made-up address out of the policy', async () => {
+		const policy = await new Promise((resolve, reject) => {
+			const headers = { host: 'a.example *; script-src *' };
+			http.get(`${site.url}/lovejs/${site.config.lovejs.build}/player`, { headers }, (res) => {
+				res.resume();
+				resolve(res.headers['content-security-policy']);
+			}).on('error', reject);
+		});
+		assert.ok(policy.includes("script-src 'self' 'wasm-unsafe-eval'"), policy);
+		assert.ok(!policy.includes('*'), policy);
 	});
 
 	it('serves the runtime to the sandboxed frame', async () => {

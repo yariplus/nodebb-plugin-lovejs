@@ -30,6 +30,7 @@ Known limitations:
 - A game also ends when its post is edited, or when NodeBB adds a link preview to the post.
 - An error in one of LÖVE's own functions stops the game in love.js, even inside `pcall`. Examples are reading a file that does not exist, writing into a folder that does not exist, and a shader that does not compile. Check files with `love.filesystem.getInfo` first.
 - Videos (`love.graphics.newVideo`) and turning off `t.modules.audio` in `conf.lua` stop the game too.
+- Threads (`love.thread`) do not run: `start` returns `false` without an error.
 - `love.event.quit("restart")` ends the game like any other quit; the reader can press Play again.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.
 
@@ -43,11 +44,11 @@ Known limitations:
 ```sh
 npm ci
 npm run lint
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 npm test
 ```
 
-The tests start the plugin's routes in Express and play a small test game in Chromium.
+The tests start the plugin's routes in Express and play small test games in Chromium, and one in Firefox and in WebKit, Safari's engine. Without those two browsers, their tests are skipped.
 
 ## Releasing
 

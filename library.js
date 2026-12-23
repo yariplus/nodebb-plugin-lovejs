@@ -14,22 +14,38 @@ const sandbox = 'allow-scripts allow-pointer-lock';
 // LÖVE ships LuaSocket, and love.js maps it to WebSockets to any host, so a
 // game could phone home with whatever the player types. The forum page hands
 // the player the game and the runtime, so it doesn't need network at all:
-// the player may only load its own two scripts and compile love.wasm.
+// the player may only load scripts from the forum and compile love.wasm.
 // Images are data: URLs only, which love.js uses for custom mouse cursors.
 // No 'unsafe-eval': love.js only uses eval for an error alert, which the
 // sandbox blocks anyway, and a game that breaks the runtime's memory must
 // not be able to reach it.
-const playerPolicy = [
-	`sandbox ${sandbox}`,
-	"default-src 'none'",
-	"script-src 'self' 'wasm-unsafe-eval'",
-	"style-src 'unsafe-inline'",
-	'img-src data:',
-	"connect-src 'none'",
-].join('; ');
+// In Safari 'self' matches nothing here, because the sandboxed player has no
+// origin. So name the forum's address as well: the one in config.json, and the
+// one the browser asked for, since a forum can have more than one.
+function playerPolicy(host) {
+	const forum = [forumOrigin(), `http://${host}`, `https://${host}`]
+		.filter(origin => /^https?:\/\/[\w.-]+(:\d+)?$/.test(origin));
+	return [
+		`sandbox ${sandbox}`,
+		"default-src 'none'",
+		`script-src ${[...new Set(["'self'", ...forum])].join(' ')} 'wasm-unsafe-eval'`,
+		"style-src 'unsafe-inline'",
+		'img-src data:',
+		"connect-src 'none'",
+	].join('; ');
+}
+
+function forumOrigin() {
+	try {
+		return new URL(require.main.require('nconf').get('url')).origin;
+	} catch (err) {
+		return '';
+	}
+}
 
 // Changes to our copy of love.js. Each one looks for `find` in the code and
-// puts `before` or `after` next to it. `lost` is what goes wrong without it.
+// puts `before` or `after` next to it, or `replace` in its place. `lost` is what
+// goes wrong without it.
 const patches = [
 	// love.js doesn't expose FS. We need it to read and restore saves.
 	{
@@ -96,6 +112,58 @@ const patches = [
 			'src.ranDry=false;',
 	},
 
+	// Browsers keep the sound off until the reader does something in the frame.
+	// love.js tries once, and not at all when Safari calls the sound
+	// "interrupted". Let the player turn it on.
+	{
+		lost: 'the sound may stay off in Safari',
+		find: 'function autoResumeAudioContext(ctx,elements){',
+		after: 'if(Module["onAudioContext"])return Module["onAudioContext"](ctx);',
+	},
+
+	// love.js forgets where in a sound it started playing. That's not the start
+	// when the game paused or moved it before. So count from there, also when
+	// LÖVE repeats that the sound doesn't loop, which it does for every frame.
+	{
+		lost: 'sounds may jump back when they are paused twice',
+		find: 'src.bufOffset=(currentTime-src.audioQueue[0]._startTime)*src.playbackRate',
+		after: '+src.audioQueue[0]._startOffset',
+	},
+	{
+		lost: 'sounds may end too soon',
+		find: 'audioSrc._startTime=currentTime-src.bufOffset/src.playbackRate',
+		// It may have looped until now.
+		before: 'src.bufOffset%=src.bufQueue[0].audioBuf.duration;',
+		after: ';audioSrc._startOffset=0',
+	},
+	// A new pitch doesn't change how far the sound already was.
+	{
+		lost: 'sounds may end too soon or too late when their pitch changes',
+		find: 'var audioSrc=src.audioQueue[0];if(!audioSrc){return}',
+		after: 'var now=src.context.audioCtx.currentTime;' +
+			'audioSrc._startOffset+=Math.max(0,now-audioSrc._startTime)*audioSrc.playbackRate.value;' +
+			'audioSrc._startTime=Math.max(now,audioSrc._startTime);' +
+			'if(src.type===4136&&src.looping)src.bufStartTime=audioSrc._startTime-audioSrc._startOffset/src.playbackRate;',
+	},
+	{
+		lost: 'asking for the position of music that has ended will crash games',
+		find: 'sourceTell:function(src){',
+		after: 'if(!src.bufQueue[0].id)return 0;',
+	},
+	{
+		lost: 'seeking in a queueable source will crash games',
+		find: 'audiobuf.duration',
+		replace: 'audioBuf.duration',
+	},
+
+	// Firefox uses the same Touch objects for the next event, with the marks from
+	// the last one still on them.
+	{
+		lost: 'lifting one finger may lift all of them in Firefox',
+		find: 'var et=e.touches;for(var i=0;i<et.length;++i){var touch=et[i];',
+		after: 'touch.isChanged=touch.onTarget=0;',
+	},
+
 	// This SDL passes on how far the browser would scroll, about 100 pixels for
 	// one notch of the wheel. Turn it into notches the way later versions do.
 	// Read deltaMode first: only then does Firefox count in lines, always three
@@ -119,19 +187,20 @@ function warn(message) {
 
 async function loadRuntime() {
 	let source = await fs.promises.readFile(path.join(runtimeDir, 'love.js'), 'utf8');
-	patches.forEach(({ lost, find, before = '', after = '' }) => {
+	patches.forEach(({ lost, find, before = '', after = '', replace = before + find + after }) => {
 		if (!source.includes(find)) {
 			warn(`[lovejs] This love.js build is not the expected one. Games will run, but ${lost}.`);
 			return;
 		}
-		source = source.replaceAll(find, `${before}${find}${after}`);
+		source = source.replaceAll(find, () => replace);
 	});
 	return source;
 }
 
-// Load the player files once and use a hash of their contents as the build
-// id. Player URLs include it, so browsers can cache them forever and never
-// mix files from two plugin versions.
+// Load the player files once and use a hash of their contents, and of the
+// policy that browsers keep with them, as the build id. Player URLs include it,
+// so browsers can cache them forever and never mix files from two plugin
+// versions.
 async function loadFiles() {
 	const runtime = await loadRuntime();
 	const [html, player, wasm] = await Promise.all([
@@ -149,6 +218,7 @@ async function loadFiles() {
 	Object.keys(files).forEach((name) => {
 		hash.update(name).update(files[name].body);
 	});
+	hash.update(playerPolicy(''));
 	return { build: hash.digest('hex').slice(0, 12), files };
 }
 
@@ -175,7 +245,7 @@ plugin.onLoad = async function ({ router }) {
 			'Cache-Control': current ? 'public, max-age=31536000, immutable' : 'no-cache',
 		});
 		if (req.params.file === 'player') {
-			res.set('Content-Security-Policy', playerPolicy);
+			res.set('Content-Security-Policy', playerPolicy(req.get('host')));
 		} else {
 			// The sandboxed player has a null origin, so these requests are
 			// cross-origin. The files are public anyway.

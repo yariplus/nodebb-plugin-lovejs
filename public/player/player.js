@@ -296,6 +296,21 @@
 		};
 	}
 
+	// Browsers may keep the sound off until the reader clicks, taps or presses a
+	// key in the game. Phones also turn it off for a call or another app, and
+	// Safari then wants the same again.
+	const audioContexts = [];
+	function resumeAudio() {
+		audioContexts.forEach(function (context) {
+			if (context.state !== 'running' && context.state !== 'closed') {
+				context.resume().catch(function () {});
+			}
+		});
+	}
+	['keydown', 'mousedown', 'mouseup', 'touchstart', 'touchend'].forEach(function (type) {
+		window.addEventListener(type, resumeAudio, true);
+	});
+
 	function start(bytes, wasm, saves) {
 		let savesReleased = false;
 
@@ -334,6 +349,7 @@
 			onAbort: fail,
 			onQuit: quit,
 			onFullscreen: fullscreen,
+			onAudioContext: context => audioContexts.push(context),
 		};
 
 		new MutationObserver(function () {
@@ -397,6 +413,21 @@
 			}
 		}
 	});
+	// SDL takes the place of a click from the mouse's last move. That's wrong if
+	// the game appeared, scrolled or changed size under a mouse that stood still
+	// since, so report the place again. SDL ignores it if nothing changed.
+	window.addEventListener('mousedown', function (event) {
+		// A right click must give the game the keyboard too.
+		window.focus();
+		canvas.dispatchEvent(new MouseEvent('mousemove', {
+			bubbles: true,
+			clientX: event.clientX,
+			clientY: event.clientY,
+			screenX: event.screenX,
+			screenY: event.screenY,
+			buttons: event.buttons,
+		}));
+	}, true);
 	canvas.addEventListener('contextmenu', function (event) {
 		event.preventDefault();
 	});

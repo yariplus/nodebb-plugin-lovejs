@@ -48,7 +48,10 @@
 	max-width: 800px;
 }
 
-.lovejs-bar a.btn {
+// The secondary colour is hard to see on several dark skins.
+.lovejs-bar .btn {
+	--bs-btn-color: var(--bs-body-color);
+	--bs-btn-border-color: var(--bs-border-color);
 	text-decoration: none;
 }
 
