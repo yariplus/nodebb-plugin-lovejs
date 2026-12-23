@@ -521,6 +521,10 @@
 				}
 			}, stopTimeout);
 		});
+		// Leave the focus in the game. Many games pause when they lose it.
+		fullscreen.addEventListener('mousedown', function (event) {
+			event.preventDefault();
+		});
 		fullscreen.addEventListener('click', function () {
 			if (maximised) {
 				setMaximised(false);
@@ -531,9 +535,13 @@
 			} else {
 				setMaximised(true);
 			}
-			if (frame) {
-				frame.focus();
-			}
+			// Firefox doesn't move the focus into a frame while it handles a key,
+			// so do it right after.
+			setTimeout(function () {
+				if (frame) {
+					frame.focus();
+				}
+			});
 		});
 
 		idle();

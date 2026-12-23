@@ -32,6 +32,7 @@ Known limitations:
 - An error in one of LÖVE's own functions stops the game in love.js, even inside `pcall`. Examples are reading a file that does not exist, writing into a folder that does not exist, and a shader that does not compile. Check files with `love.filesystem.getInfo` first.
 - Videos (`love.graphics.newVideo`) and turning off `t.modules.audio` in `conf.lua` stop the game too.
 - `image:setWrap("repeat")` only works for images whose width and height are powers of two, and only those get mipmaps.
+- A game can draw to one canvas at a time, so `love.graphics.setCanvas(a, b)` stops it.
 - Text composed with an input method, as for Chinese and Japanese, does not reach the game.
 - The extras of LuaJIT, such as `bit`, `ffi` and `goto`, are missing, since love.js uses plain Lua 5.1. A game that needs `bit` can bring a version written in Lua.
 - Threads (`love.thread`) do not run: `start` returns `false` without an error.

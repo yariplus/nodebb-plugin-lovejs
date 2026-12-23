@@ -35,6 +35,9 @@ function love.load()
 	local deep = love.image.newImageData(1, 1, "rgba16")
 	deep:setPixel(0, 0, 200 / 255, 200 / 255, 200 / 255, 1)
 	love.graphics.draw(love.graphics.newImage(deep), 0, 2)
+	local deepCanvas = love.graphics.newCanvas(1, 1, { format = "rgba16" })
+	love.graphics.setCanvas(deepCanvas)
+	love.graphics.clear(1, 0, 0)
 	love.graphics.setCanvas()
 
 	local pixels = canvas:newImageData()
@@ -42,7 +45,8 @@ function love.load()
 	local red = pixels:getPixel(0, 0)
 	local _, green = pixels:getPixel(4, 4)
 	local _, _, blue = pixels:getPixel(0, 2)
-	print("graphics " .. canvas:getFormat() .. " " .. round(red) .. " " .. round(green) .. " " .. round(blue))
+	print("graphics " .. canvas:getFormat() .. " " .. round(red) .. " " .. round(green) .. " " .. round(blue) .. " " ..
+		round((deepCanvas:newImageData():getPixel(0, 0))))
 end
 
 local asked
