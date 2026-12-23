@@ -1,6 +1,6 @@
 {
   "name": "nodebb-plugin-lovejs",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Play LÖVE games in posts using love.js.",
   "main": "library.js",
   "scripts": {
