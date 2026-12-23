@@ -449,7 +449,6 @@ describe('player', () => {
 	it('keeps the place of sounds, also when the game pauses them twice', async () => {
 		const page = await browser.newPage();
 		const place = watch(page, 'place');
-		const sound = watch(page, 'sound');
 		await page.goto(`${site.url}/?game=sound-game`);
 		await play(page);
 		await page.frameLocator('iframe').locator('canvas').click();
@@ -472,9 +471,21 @@ describe('player', () => {
 		const faster = await press('f');
 		assert.ok(faster >= before && faster < before + 0.5, `${faster} should be close to ${before}`);
 
-		await page.keyboard.press('p');
-		await page.keyboard.press('e');
-		await until(() => sound.some(line => line.startsWith('e ')), 'the game should survive the end of its music');
+		await page.close();
+	});
+
+	it('survives sounds that end, start again or move fast', async () => {
+		const page = await browser.newPage();
+		const sound = watch(page, 'sound');
+		await page.goto(`${site.url}/?game=sound-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').click();
+		for (const key of ['p', 'e', 'r', 'v', 'x']) {
+			/* eslint-disable no-await-in-loop */
+			await page.keyboard.press(key);
+			await until(() => sound.some(line => line.startsWith(`${key} `)), `the game should survive ${key}`);
+			/* eslint-enable no-await-in-loop */
+		}
 		await page.close();
 	});
 
@@ -541,6 +552,31 @@ describe('player', () => {
 			window.replyTop, document.querySelector('.highlight').getBoundingClientRect().top,
 		]);
 		assert.ok(Math.abs(now - before) < 2, `the reply went from ${before} to ${now}`);
+		await page.close();
+	});
+
+	it('keeps the posts in view in their place when older ones load above', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?reply=1`);
+		await page.waitForSelector('.lovejs-game');
+		const moved = await page.evaluate(() => {
+			const reading = document.querySelector('.highlight');
+			reading.classList.remove('highlight');
+			// NodeBB keeps the post in its place too, so the new one is in view.
+			const older = document.createElement('div');
+			older.setAttribute('component', 'post');
+			older.dataset.pid = '7';
+			older.innerHTML = '<div component="post/content"><p><a href="/game.love">Older game</a></p></div>';
+			reading.before(older);
+			window.scrollTo(0, older.offsetTop + 5);
+			const before = reading.getBoundingClientRect().top;
+			window.dispatchEvent(new CustomEvent('action:posts.loaded', { detail: { posts: [{ pid: 7 }] } }));
+			if (!older.querySelector('.lovejs-game')) {
+				throw new Error('the older post should have its player');
+			}
+			return reading.getBoundingClientRect().top - before;
+		});
+		assert.ok(Math.abs(moved) < 2, `the post moved ${moved} pixels`);
 		await page.close();
 	});
 

@@ -41,6 +41,8 @@ describe('library', () => {
 		]);
 		assert.match(res.headers.get('cache-control'), /immutable/);
 		assert.match(res.headers.get('content-type'), /^text\/html/);
+		// Firefox needs this when the forum sends a Cross-Origin-Embedder-Policy.
+		assert.strictEqual(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
 	});
 
 	it('keeps a made-up address out of the policy', async () => {

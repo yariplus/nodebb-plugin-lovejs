@@ -541,7 +541,8 @@
 		scan();
 	});
 
-	async function scan() {
+	// `added` are the posts that NodeBB has just loaded, if any.
+	async function scan(added = []) {
 		// The player's Download button is also a .love link. Skip links inside
 		// a player or every scan would nest another one. Also leave the links on
 		// the World page alone: it cuts posts down to a few lines, which would
@@ -563,12 +564,15 @@
 		// NodeBB may already have scrolled to the post that a link or notification
 		// points to. Players above it push it down, and Safari doesn't make up for
 		// that at all, other browsers not always. So keep that post in its place,
-		// or else the first post in view.
+		// or else the first post in view. Older posts that were just loaded above
+		// may be in view too, but the reader was looking at the ones below them.
 		const inView = Array.from(document.querySelectorAll('[component="post"]')).filter(function (post) {
 			const box = post.getBoundingClientRect();
 			return box.bottom > 0 && box.top < window.innerHeight;
 		});
-		const kept = inView.find(post => post.classList.contains('highlight')) || inView[0];
+		const isNew = post => added.some(({ pid }) => String(pid) === post.dataset.pid);
+		const kept = inView.find(post => post.classList.contains('highlight')) ||
+			inView.find(post => !isNew(post)) || inView[0];
 		const keptTop = kept && kept.getBoundingClientRect().top;
 
 		// The last player added after each paragraph, so that several links in
@@ -608,7 +612,7 @@
 		'action:posts.loaded',
 		'action:posts.edited',
 		'action:composer.preview',
-	].join(' '), function () {
-		scan();
+	].join(' '), function (event, data) {
+		scan(data && data.posts);
 	});
 }());

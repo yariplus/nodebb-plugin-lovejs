@@ -143,17 +143,43 @@ const patches = [
 		after: 'var now=src.context.audioCtx.currentTime;' +
 			'audioSrc._startOffset+=Math.max(0,now-audioSrc._startTime)*audioSrc.playbackRate.value;' +
 			'audioSrc._startTime=Math.max(now,audioSrc._startTime);' +
-			'if(src.type===4136&&src.looping)src.bufStartTime=audioSrc._startTime-audioSrc._startOffset/src.playbackRate;',
+			'if(src.type===4136)src.bufStartTime=audioSrc._startTime-audioSrc._startOffset/src.playbackRate;',
 	},
 	{
 		lost: 'asking for the position of music that has ended will crash games',
 		find: 'sourceTell:function(src){',
 		after: 'if(!src.bufQueue[0].id)return 0;',
 	},
+	// Moving a sound looks at the buffer after the last one when the sound has
+	// just ended, or when it is moved to its very end.
 	{
-		lost: 'seeking in a queueable source will crash games',
+		lost: 'playing a sound again right when it ends will crash games',
+		find: 'if(src.bufQueue[src.bufsProcessed].audioBuf!==null){',
+		replace: 'if(src.bufQueue[0].audioBuf!==null){',
+	},
+	{
+		lost: 'moving a queueable source to its end will crash games',
+		find: 'while(offset>src.bufQueue[src.bufsProcessed].audioBuf.duration){',
+		replace: 'while(src.bufsProcessed<src.bufQueue.length-1&&offset>src.bufQueue[src.bufsProcessed].audioBuf.duration){',
+	},
+	{
+		lost: 'moving a queueable source will crash games',
 		find: 'audiobuf.duration',
 		replace: 'audioBuf.duration',
+	},
+	// The Doppler effect divides by zero for a sound as fast as sound itself, and
+	// makes the pitch zero for a listener that is. Browsers refuse the first, and
+	// the second ends the sound.
+	{
+		lost: 'sounds that move fast will crash games',
+		find: 'src.dopplerShift=(speedOfSound-dopplerFactor*vls)/(speedOfSound-dopplerFactor*vss)',
+		replace: 'src.dopplerShift=Math.min(10,Math.max(.1,speedOfSound-dopplerFactor*vls)/' +
+			'Math.max(.1,speedOfSound-dopplerFactor*vss))',
+	},
+	{
+		lost: 'sounds with a greatest distance of zero will crash games',
+		find: 'src.maxDistance=value;',
+		replace: 'src.maxDistance=value=Math.max(value,1e-9);',
 	},
 
 	// Firefox uses the same Touch objects for the next event, with the marks from
@@ -243,16 +269,14 @@ plugin.onLoad = async function ({ router }) {
 		res.set({
 			'Content-Type': file.type,
 			'Cache-Control': current ? 'public, max-age=31536000, immutable' : 'no-cache',
+			// The sandboxed player has a null origin, so for the browser it is
+			// another site than the forum. The files are public anyway.
+			'Cross-Origin-Resource-Policy': 'cross-origin',
 		});
 		if (req.params.file === 'player') {
 			res.set('Content-Security-Policy', playerPolicy(req.get('host')));
 		} else {
-			// The sandboxed player has a null origin, so these requests are
-			// cross-origin. The files are public anyway.
-			res.set({
-				'Access-Control-Allow-Origin': '*',
-				'Cross-Origin-Resource-Policy': 'cross-origin',
-			});
+			res.set('Access-Control-Allow-Origin', '*');
 		}
 		res.send(file.body);
 	});

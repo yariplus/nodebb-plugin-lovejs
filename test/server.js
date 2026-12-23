@@ -65,7 +65,7 @@ async function start() {
 		require: async () => ({ translateKeys: async keys => keys.map(key => strings[key.slice(9, -2)]) }),
 	};
 	window.$ = target => ({
-		on: (events, fn) => events.split(' ').forEach(name => target.addEventListener(name, fn)),
+		on: (events, fn) => events.split(' ').forEach(name => target.addEventListener(name, event => fn(event, event.detail))),
 	});
 </script>
 <script src="/client.js"></script>
