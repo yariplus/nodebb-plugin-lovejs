@@ -535,9 +535,13 @@
 			} else {
 				setMaximised(true);
 			}
-			if (frame) {
-				frame.focus();
-			}
+			// Firefox doesn't move the focus into a frame while it handles a key,
+			// so do it right after.
+			setTimeout(function () {
+				if (frame) {
+					frame.focus();
+				}
+			});
 		});
 
 		idle();
