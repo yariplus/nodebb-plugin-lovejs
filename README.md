@@ -8,7 +8,7 @@ This replaces `nodebb-plugin-punchdrunk`.
 
 1. Install and activate the plugin, then rebuild and restart NodeBB.
 2. In **Admin → Settings → Uploads**, add `love` and `zip` to the allowed file extensions. A `.love` file is a zip archive, and NodeBB 4.14.2 and later check the contents of an upload as well as its name, so with `love` alone they refuse it. Raise **Maximum File Size** on the same page if your members' games are larger; NodeBB's default is 2 MB.
-3. In **Admin → Manage → Privileges**, among the global privileges, give **Upload Files** to `registered-users` or to the groups that may post games. By default NodeBB lets members upload images only.
+3. In **Admin → Manage → Privileges**, under the global **Posting Privileges**, give **Upload Files** to `registered-users` or to the groups that may post games. By default NodeBB lets members upload images only.
 4. Upload a `.love` file in a post, or link to one: `[My game](/assets/uploads/files/my-game.love)`.
 
 The post shows a Play button, and nothing is downloaded until someone clicks it. A game that quits goes back to the Play button. The player has Stop, Fullscreen and Download buttons and takes the size of the game's window, scaled down to fit the post. Where the browser has no fullscreen for it, such as Safari on iPhone, Fullscreen makes the player fill the window instead.
@@ -33,6 +33,7 @@ Known limitations:
 - Videos (`love.graphics.newVideo`) and turning off `t.modules.audio` in `conf.lua` stop the game too.
 - `image:setWrap("repeat")` only works for images whose width and height are powers of two, and only those get mipmaps.
 - Text composed with an input method, as for Chinese and Japanese, does not reach the game.
+- The extras of LuaJIT, such as `bit`, `ffi` and `goto`, are missing, since love.js uses plain Lua 5.1. A game that needs `bit` can bring a version written in Lua.
 - Threads (`love.thread`) do not run: `start` returns `false` without an error.
 - `love.event.quit("restart")` ends the game like any other quit; the reader can press Play again.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.

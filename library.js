@@ -190,23 +190,80 @@ const patches = [
 		replace: 'direction:[0,0,-1],up:[0,1,0]}',
 	},
 
-	// Browsers can draw to a canvas with 8 bits a color, but WebGL doesn't list
-	// that by the name LÖVE looks for. It then settles for 4 bits.
+	// LÖVE asks for OpenGL ES 3 first. love.js says no, so LÖVE closes the window
+	// and opens another, which tells the game that it lost the focus. Give it the
+	// one that there is, and pass LÖVE's check of the version.
+	{
+		lost: 'games will think that they lose the focus when they start',
+		find: 'if(glesContextVersion!=2){',
+		before: 'if(glesContextVersion===3){glesContextVersion=2;GL.askedForES3=true}',
+	},
+	{
+		lost: 'games may not start',
+		find: 'function _emscripten_glGetString(name_){',
+		after: 'if(name_===7938&&GL.askedForES3){GL.askedForES3=false;return stringToNewUTF8("OpenGL ES 3.0")}',
+	},
+
+	// The browser keeps the first context, so a game that asks for a depth buffer
+	// later, with love.window.setMode, would never get it.
+	{
+		lost: 'games may not get a depth buffer',
+		find: 'var ctx=canvas.getContext("webgl",webGLContextAttributes);',
+		before: 'webGLContextAttributes.depth=true;',
+	},
+
+	// WebGL can do more than LÖVE thinks, because it uses other names. Add the
+	// names that LÖVE looks for. For 8 bits a color in canvases and for depth with
+	// stencil WebGL has none at all. 16-bit images are made into 8-bit ones below.
 	{
 		lost: 'canvases will only have 16 shades of each color',
 		find: 'var exts=GLctx.getSupportedExtensions()||[];exts=',
-		replace: 'var exts=(GLctx.getSupportedExtensions()||[]).concat("OES_rgb8_rgba8");exts=',
+		replace: 'var exts=(GLctx.getSupportedExtensions()||[])' +
+			'.concat("OES_rgb8_rgba8","OES_packed_depth_stencil","EXT_texture_norm16");' +
+			'if(exts.includes("WEBGL_compressed_texture_s3tc"))exts.push("EXT_texture_compression_s3tc");' +
+			'if(exts.includes("WEBGL_depth_texture"))exts.push("OES_depth_texture");exts=',
+	},
+	// LÖVE uses these when they are listed, but love.js doesn't turn them on.
+	{
+		lost: 'some compressed images and canvases with mipmaps will crash games',
+		find: 'var automaticallyEnabledExtensions=[',
+		after: '"EXT_texture_compression_rgtc","OES_fbo_render_mipmap",',
 	},
 
-	// WebGL has no mipmaps for images whose sides aren't powers of two (npot).
-	// Show those without: skip the smaller versions, and turn filters that need
-	// them (above 9729) into the ones that don't.
+	// Depth with stencil has other numbers in WebGL, for the format and for the
+	// place where it's attached.
 	{
-		lost: 'some images with mipmaps will crash games',
+		lost: 'canvases with depth and stencil will crash games',
+		find: 'function _emscripten_glRenderbufferStorage(x0,x1,x2,x3){',
+		after: 'if(x1===35056)x1=34041;(GLctx.getParameter(36007)||{}).depthStencil=x1===34041;',
+	},
+	{
+		lost: 'canvases with depth and stencil will crash games',
+		find: 'function _emscripten_glFramebufferRenderbuffer(target,attachment,renderbuffertarget,renderbuffer){',
+		after: 'if((GL.renderbuffers[renderbuffer]||{}).depthStencil)attachment=33306;',
+	},
+	{
+		lost: 'canvases with depth and stencil will crash games',
+		find: 'function _emscripten_glFramebufferTexture2D(target,attachment,textarget,texture,level){',
+		after: 'if((GL.textures[texture]||{}).depthStencil)attachment=33306;',
+	},
+
+	// Two things about images. WebGL has no 16 bits a color, so use 8. And it has
+	// no mipmaps if the sides aren't powers of two (npot). Show those without:
+	// skip the smaller versions, and turn filters that need them (above 9729) into
+	// the ones that don't. LÖVE only reserves the space with glTexImage2D.
+	{
+		lost: 'some images will crash games',
 		find: 'function _emscripten_glTexImage2D(target,level,internalFormat,width,height,border,format,type,pixels){',
-		after: 'if(target===3553){var tex=GLctx.getParameter(32873)||{};' +
-			'if(!level)tex.npot=!!(width&width-1||height&height-1);' +
+		after: 'if(type===5123&&format===6408){type=5121;internalFormat=6408}' +
+			'if(target===3553){var tex=GLctx.getParameter(32873)||{};' +
+			'if(!level){tex.npot=!!(width&width-1||height&height-1);tex.depthStencil=type===34042}' +
 			'else if(tex.npot){if(level===1)_emscripten_glTexParameteri(3553,10241,GLctx.getTexParameter(3553,10241));return}}',
+	},
+	{
+		lost: 'images with 16 bits a color will be wrong',
+		find: 'GLctx.texSubImage2D(target,level,xoffset,yoffset,width,height,format,type,pixelData)',
+		before: 'if(type===5123&&format===6408&&pixelData){type=5121;pixelData=Uint8Array.from(pixelData,function(v){return v>>8})}',
 	},
 	{
 		lost: 'some images with mipmaps will crash games',

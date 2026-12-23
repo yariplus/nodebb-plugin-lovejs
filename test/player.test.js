@@ -674,13 +674,17 @@ describe('player', () => {
 		await page.close();
 	});
 
-	it('gives canvases all their colors, and shows images of any size', async () => {
+	it('gives games all the graphics that the browser has', async () => {
 		const page = await browser.newPage();
 		const graphics = watch(page, 'graphics');
+		const depth = watch(page, 'depth');
+		const focus = watch(page, 'focus');
 		await page.goto(`${site.url}/?game=graphics-game`);
 		await play(page);
-		await until(() => graphics.length, 'the game should start');
-		assert.deepStrictEqual(graphics, ['rgba8 100 1']);
+		await until(() => depth.length, 'the game should start');
+		assert.deepStrictEqual(graphics, ['rgba8 100 255 200']);
+		assert.deepStrictEqual(depth, ['255 0'], 'the closest square should be in front');
+		assert.ok(!focus.includes('false'), 'the game should not lose the focus');
 		await page.close();
 	});
 
@@ -691,7 +695,7 @@ describe('player', () => {
 		await page.frameLocator('iframe').locator('canvas').evaluate((canvas) => {
 			canvas.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
 		});
-		await page.waitForSelector('.lovejs-overlay button:has-text("Play")', { timeout: 5000 });
+		await page.waitForSelector('.lovejs-overlay:has-text("The game stopped with an error.")', { timeout: 5000 });
 		await page.close();
 	});
 
