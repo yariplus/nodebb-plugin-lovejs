@@ -182,6 +182,43 @@ const patches = [
 		replace: 'src.maxDistance=value=Math.max(value,1e-9);',
 	},
 
+	// The listener looks nowhere until the game says otherwise. OpenAL's default is
+	// into the screen. Without it, browsers can't tell left from right.
+	{
+		lost: 'sounds may not come from the left or right',
+		find: 'direction:[0,0,0],up:[0,0,0]}',
+		replace: 'direction:[0,0,-1],up:[0,1,0]}',
+	},
+
+	// Browsers can draw to a canvas with 8 bits a color, but WebGL doesn't list
+	// that by the name LÖVE looks for. It then settles for 4 bits.
+	{
+		lost: 'canvases will only have 16 shades of each color',
+		find: 'var exts=GLctx.getSupportedExtensions()||[];exts=',
+		replace: 'var exts=(GLctx.getSupportedExtensions()||[]).concat("OES_rgb8_rgba8");exts=',
+	},
+
+	// WebGL has no mipmaps for images whose sides aren't powers of two (npot).
+	// Show those without: skip the smaller versions, and turn filters that need
+	// them (above 9729) into the ones that don't.
+	{
+		lost: 'some images with mipmaps will crash games',
+		find: 'function _emscripten_glTexImage2D(target,level,internalFormat,width,height,border,format,type,pixels){',
+		after: 'if(target===3553){var tex=GLctx.getParameter(32873)||{};' +
+			'if(!level)tex.npot=!!(width&width-1||height&height-1);' +
+			'else if(tex.npot){if(level===1)_emscripten_glTexParameteri(3553,10241,GLctx.getTexParameter(3553,10241));return}}',
+	},
+	{
+		lost: 'some images with mipmaps will crash games',
+		find: 'function _emscripten_glGenerateMipmap(x0){',
+		after: 'if(x0===3553&&(GLctx.getParameter(32873)||{}).npot)return;',
+	},
+	{
+		lost: 'some images with mipmaps will be black',
+		find: 'function _emscripten_glTexParameteri(x0,x1,x2){',
+		after: 'if(x1===10241&&x2>9729&&x0===3553&&(GLctx.getParameter(32873)||{}).npot)x2=x2&1?9729:9728;',
+	},
+
 	// Firefox uses the same Touch objects for the next event, with the marks from
 	// the last one still on them.
 	{

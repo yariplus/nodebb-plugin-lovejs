@@ -428,6 +428,12 @@
 			buttons: event.buttons,
 		}));
 	}, true);
+	// The browser took the graphics away, after a driver problem or because too
+	// many games are running. The picture would stay black, so end the game.
+	canvas.addEventListener('webglcontextlost', function () {
+		stop();
+		setTimeout(fail, 3000, 'The browser took the graphics away');
+	});
 	canvas.addEventListener('contextmenu', function (event) {
 		event.preventDefault();
 	});

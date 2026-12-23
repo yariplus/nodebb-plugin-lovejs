@@ -449,6 +449,7 @@ describe('player', () => {
 	it('keeps the place of sounds, also when the game pauses them twice', async () => {
 		const page = await browser.newPage();
 		const place = watch(page, 'place');
+		const listener = watch(page, 'listener');
 		await page.goto(`${site.url}/?game=sound-game`);
 		await play(page);
 		await page.frameLocator('iframe').locator('canvas').click();
@@ -459,6 +460,7 @@ describe('player', () => {
 			return Number(place.pop());
 		};
 		await press('t');
+		assert.deepStrictEqual(listener, ['0 0 -1 0 1 0'], 'the listener should look into the screen');
 		await until(async () => await press('a') > 0.6, 'the sound should play');
 		const paused = await press('t');
 		await press('t');
@@ -669,6 +671,27 @@ describe('player', () => {
 		}));
 		await page.waitForTimeout(500);
 		assert.strictEqual(await page.locator('.lovejs-stage iframe').count(), 1);
+		await page.close();
+	});
+
+	it('gives canvases all their colors, and shows images of any size', async () => {
+		const page = await browser.newPage();
+		const graphics = watch(page, 'graphics');
+		await page.goto(`${site.url}/?game=graphics-game`);
+		await play(page);
+		await until(() => graphics.length, 'the game should start');
+		assert.deepStrictEqual(graphics, ['rgba8 100 1']);
+		await page.close();
+	});
+
+	it('ends a game when the browser takes its graphics away', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?game=quit-game`);
+		await play(page);
+		await page.frameLocator('iframe').locator('canvas').evaluate((canvas) => {
+			canvas.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
+		});
+		await page.waitForSelector('.lovejs-overlay button:has-text("Play")', { timeout: 5000 });
 		await page.close();
 	});
 
