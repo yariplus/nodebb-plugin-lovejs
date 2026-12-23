@@ -8,7 +8,8 @@ This replaces `nodebb-plugin-punchdrunk`.
 
 1. Install and activate the plugin, then rebuild and restart NodeBB.
 2. In **Admin → Settings → Uploads**, add `love` and `zip` to the allowed file extensions. A `.love` file is a zip archive, and NodeBB 4.14.2 and later check the contents of an upload as well as its name, so with `love` alone they refuse it. Raise **Maximum File Size** on the same page if your members' games are larger; NodeBB's default is 2 MB.
-3. Upload a `.love` file in a post, or link to one: `[My game](/assets/uploads/files/my-game.love)`.
+3. In **Admin → Manage → Privileges**, among the global privileges, give **Upload Files** to `registered-users` or to the groups that may post games. By default NodeBB lets members upload images only.
+4. Upload a `.love` file in a post, or link to one: `[My game](/assets/uploads/files/my-game.love)`.
 
 The post shows a Play button, and nothing is downloaded until someone clicks it. A game that quits goes back to the Play button. The player has Stop, Fullscreen and Download buttons and takes the size of the game's window, scaled down to fit the post. Where the browser has no fullscreen for it, such as Safari on iPhone, Fullscreen makes the player fill the window instead.
 
@@ -20,7 +21,7 @@ A link to a `.love` file on another site works only if that site allows cross-or
 
 ## Sandboxing
 
-Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, cannot open windows or dialogs, and cannot use the network, so LuaSocket connections fail. The frame may load nothing but the player's own scripts.
+Games run in a sandboxed frame with its own origin. A game cannot read the forum's pages, cookies or storage, cannot open windows or dialogs, and cannot use the network, so LuaSocket connections fail. The frame may load nothing but scripts from the forum itself.
 
 A game cannot make itself fullscreen; readers use the player's Fullscreen button. A game that tries gets a window the size of the screen, scaled down to fit the player. The player is never taller than 80% of the screen, whatever window size the game asks for. A game whose frame goes to another page is stopped.
 
@@ -30,6 +31,8 @@ Known limitations:
 - A game also ends when its post is edited, or when NodeBB adds a link preview to the post.
 - An error in one of LÖVE's own functions stops the game in love.js, even inside `pcall`. Examples are reading a file that does not exist, writing into a folder that does not exist, and a shader that does not compile. Check files with `love.filesystem.getInfo` first.
 - Videos (`love.graphics.newVideo`) and turning off `t.modules.audio` in `conf.lua` stop the game too.
+- `image:setWrap("repeat")` only works for images whose width and height are powers of two, and only those get mipmaps.
+- Text composed with an input method, as for Chinese and Japanese, does not reach the game.
 - Threads (`love.thread`) do not run: `start` returns `false` without an error.
 - `love.event.quit("restart")` ends the game like any other quit; the reader can press Play again.
 - A game that never yields, such as one that reads from standard input, can freeze the browser tab.

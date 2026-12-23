@@ -26,6 +26,7 @@ function love.load()
 	music = love.audio.newSource(love.filesystem.newFileData(silence(), "music.wav"), "stream")
 	music:setLooping(true)
 	sound = love.audio.newSource(love.sound.newSoundData(441000, 44100, 16, 1), "static")
+	print("listener " .. table.concat({ love.audio.getOrientation() }, " "))
 	short = love.audio.newSource(love.sound.newSoundData(441, 44100, 16, 1), "static")
 end
 

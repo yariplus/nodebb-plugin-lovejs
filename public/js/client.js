@@ -298,6 +298,10 @@
 		const download = element('a', 'btn btn-sm btn-outline-secondary');
 		download.href = src;
 		download.download = '';
+		// A link to another site may lead to a page instead. Open it where the
+		// link would have, or it could take the place of a running game.
+		download.target = link.target;
+		download.rel = link.rel;
 		download.append(element('i', 'fa fa-fw fa-download'), ` ${strings.download}`);
 		// Stop NodeBB's ajaxify from handling the click.
 		download.addEventListener('click', function (event) {
