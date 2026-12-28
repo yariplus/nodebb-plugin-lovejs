@@ -377,6 +377,9 @@ plugin.onLoad = async function ({ router }) {
 		});
 		if (req.params.file === 'player') {
 			res.set('Content-Security-Policy', playerPolicy(req.get('host')));
+			// NodeBB sets this when the forum may not be framed at all. The
+			// policy above says who may frame the player: only the forum.
+			res.removeHeader('X-Frame-Options');
 		} else {
 			res.set('Access-Control-Allow-Origin', '*');
 		}

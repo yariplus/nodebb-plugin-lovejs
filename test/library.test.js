@@ -43,6 +43,8 @@ describe('library', () => {
 		assert.match(res.headers.get('content-type'), /^text\/html/);
 		// Firefox needs this when the forum sends a Cross-Origin-Embedder-Policy.
 		assert.strictEqual(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
+		// The forum may not be framed, but it frames its own player.
+		assert.strictEqual(res.headers.get('x-frame-options'), null);
 	});
 
 	it('keeps a made-up address out of the policy', async () => {

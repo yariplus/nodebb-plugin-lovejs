@@ -557,6 +557,12 @@
 
 	// `added` are the posts that NodeBB has just loaded, if any.
 	async function scan(added = []) {
+		// A deleted post's text is only put back when the post is restored, which
+		// has no event of its own either.
+		document.querySelectorAll('[component="post"].deleted [component="post/content"]').forEach(function (content) {
+			contentObserver.observe(content, { childList: true });
+		});
+
 		// The player's Download button is also a .love link. Skip links inside
 		// a player or every scan would nest another one. Also leave the links on
 		// the World page alone: it cuts posts down to a few lines, which would

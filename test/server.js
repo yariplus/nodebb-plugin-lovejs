@@ -12,6 +12,11 @@ const fixtures = path.join(__dirname, 'fixtures');
 
 async function start() {
 	const app = express();
+	// As NodeBB does when its frame-ancestors setting is 'none'.
+	app.use((req, res, next) => {
+		res.set('X-Frame-Options', 'DENY');
+		next();
+	});
 	const router = express.Router();
 	app.use(router);
 	await plugin.onLoad({ router });
@@ -52,7 +57,7 @@ async function start() {
 	app.get('/', (req, res) => {
 		// ?game=<fixture name>, and optionally &query=<query string for its link>.
 		// &pair=1 adds a post with two games in one paragraph, and &reply=1 a post
-		// that NodeBB has scrolled to.
+		// that NodeBB has scrolled to. &deleted=1 adds a deleted post.
 		const name = /^[\w-]+$/.test(req.query.game || '') ? req.query.game : 'game';
 		const query = /^[\w=&]+$/.test(req.query.query || '') ? `?${req.query.query}` : '';
 		const game = `/${name}.love${query}`;
@@ -71,6 +76,7 @@ async function start() {
 <script src="/client.js"></script>
 <div component="post"><div component="post/content"><p><a href="${game}">Test game</a></p></div></div>
 ${req.query.pair ? '<div component="post/content"><p>Two games: <a href="/game.love">One</a> and <a href="/tall-game.love">Two</a></p></div>' : ''}
+${req.query.deleted ? '<div component="post" class="deleted"><div component="post/content">This post is deleted!</div></div>' : ''}
 ${req.query.reply ? '<style>.lovejs-stage { height: 300px; }</style><div component="post" class="highlight" style="margin-bottom: 3000px">Reply</div>' : ''}
 <script>window.dispatchEvent(new Event('action:ajaxify.end'));</script>
 </body></html>`);

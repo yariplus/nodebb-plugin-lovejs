@@ -813,6 +813,23 @@ describe('player', () => {
 		await page.close();
 	});
 
+	it('makes a player when a deleted post is restored', async () => {
+		const page = await browser.newPage();
+		await page.goto(`${site.url}/?deleted=1`);
+		await page.waitForSelector('.lovejs-game');
+		assert.strictEqual(await page.locator('.deleted .lovejs-game').count(), 0);
+
+		// NodeBB takes the class off first, and then puts the text back.
+		await page.evaluate(() => {
+			const post = document.querySelector('.deleted');
+			post.classList.remove('deleted');
+			post.id = 'restored';
+			post.firstElementChild.innerHTML = '<p><a href="/tall-game.love">Restored</a></p>';
+		});
+		await page.waitForSelector('#restored .lovejs-game', { timeout: 5000 });
+		await page.close();
+	});
+
 	it('makes players again when a link preview replaces the post', async () => {
 		const page = await browser.newPage();
 		await page.goto(site.url);
